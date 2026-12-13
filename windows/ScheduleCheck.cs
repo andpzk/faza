@@ -96,6 +96,15 @@ internal static class ScheduleCheck
         Check(Schedule.Status(today, null, date.AddHours(15).AddMinutes(45)).ReminderAt == date.AddHours(16),
             "15-minute reminder targets the start of the scheduled outage");
         Check(Schedule.Status(today, null, date.AddHours(16)).ReminderAt == null, "running outage does not send a reminder");
+
+        char ringState;
+        var ringDay = new ScheduleDay(date, new string('+', 12) + new string('-', 8) + new string('+', 28), date, "Тест");
+        Check(Schedule.RemainingShare(ringDay, null, date.AddHours(8), out ringState) == .5 && ringState == '-',
+            "tray ring is half empty in the middle of an outage");
+        Check(Schedule.RemainingShare(ringDay, null, date.AddHours(3), out ringState) == .5 && ringState == '+',
+            "tray ring counts down to the next outage");
+        Check(Schedule.RemainingShare(ringDay, null, date.AddHours(12), out ringState) < 0,
+            "tray ring is hidden when the end of the period is unknown");
         Check(Schedule.Status(today, null, date.AddHours(16)).Text.Contains("18:30"), "outage begins and shows return time");
         Check(Schedule.Status(today, null, date.AddHours(18).AddMinutes(30)).Icon == '+', "power returns at boundary");
         Check(Schedule.Status(today, null, date.AddDays(1)).Icon == '?', "expired day does not become current");

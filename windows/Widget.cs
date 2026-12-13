@@ -32,6 +32,9 @@ internal sealed class Widget : ApplicationContext
     private readonly NotifyIcon tray = new NotifyIcon();
     private readonly OutageReminders reminders;
     private readonly TrayMenu menu = new TrayMenu();
+    private const int RingSteps = 48;
+    private Icon ringIcon;
+    private string ringKey;
     private readonly Timer timer = new Timer { Interval = 1000 };
     private readonly Flyout panel;
     private readonly ToolStripItem refreshItem;
@@ -109,7 +112,7 @@ internal sealed class Widget : ApplicationContext
                 new ScheduleDay(demoTime.Date, "++++++++++++----++++~+++++++++++-----+++++++++++", demoTime, "Демонстрація"),
                 new ScheduleDay(demoTime.Date.AddDays(1), "++++++++--------++++++~~++++++++------++++++++++", demoTime, "Демонстрація")
             };
-        foreach (var state in "+-~?!") icons[state] = DrawIcon(state);
+        foreach (var state in "+-~?!") icons[state] = DrawIcon(state, TraySize());
         panel = new Flyout(demo, icons['+'], selection);
         panel.SizeChanged += delegate
         {
@@ -286,8 +289,7 @@ internal sealed class Widget : ApplicationContext
         var next = Schedule.Find(days, now, 1);
         var current = Schedule.Status(first, next, now);
         var message = refreshing && first == null ? "Оновлюємо графік…" : current.Text;
-        var icon = icons[current.Icon];
-        if (tray.Icon != icon) tray.Icon = icon;
+        ShowTrayIcon(current.Icon, first, next, now);
         if (tray.Text != message) tray.Text = message;
         panel.Present(current, first, next, now, refreshing && first == null);
         if (reminders != null && tray.Visible && current.ReminderAt.HasValue && reminders.TryRecord(selection.Key, current.ReminderAt.Value))
@@ -299,6 +301,21 @@ internal sealed class Widget : ApplicationContext
                 selection.Region.Name + " · група " + selection.Group + " · за графіком " + clock +
                 " (через " + minutes + " хв).", ToolTipIcon.Warning);
         }
+    }
+
+    // Кільце навколо блискавки тане за годинниковою стрілкою до кінця поточного етапу.
+    private void ShowTrayIcon(char bolt, ScheduleDay today, ScheduleDay tomorrow, DateTime now)
+    {
+        char state;
+        var share = Schedule.RemainingShare(today, tomorrow, now, out state);
+        // Значок перемальовується, лише коли кільце помітно змінюється.
+        var key = share < 0 ? "" : bolt.ToString() + state + (int)Math.Ceiling(share * RingSteps);
+        if (key == ringKey && (share < 0 ? tray.Icon == icons[bolt] : tray.Icon == ringIcon)) return;
+        var previous = ringIcon;
+        ringIcon = share < 0 ? null : DrawIcon(bolt, TraySize(), Math.Ceiling(share * RingSteps) / RingSteps, state);
+        ringKey = key;
+        tray.Icon = ringIcon ?? icons[bolt];
+        if (previous != null) previous.Dispose();
     }
 
     private static bool TrySaveSelection(RegionSelection value)
@@ -322,9 +339,11 @@ internal sealed class Widget : ApplicationContext
 
     internal static Color BoltColor(char state) { return Timeline.ColorFor(state == '~' ? '+' : state); }
 
-    private static Icon DrawIcon(char state)
+    private static int TraySize() { return Math.Max(16, SystemInformation.SmallIconSize.Width); }
+
+    // share < 0 - лише блискавка; інакше навколо неї кільце на таку частку кола.
+    internal static Icon DrawIcon(char state, int size, double share = -1, char ring = '?')
     {
-        var size = Math.Max(16, SystemInformation.SmallIconSize.Width);
         using (var bitmap = new Bitmap(size, size))
         using (var canvas = Graphics.FromImage(bitmap))
         using (var fill = new SolidBrush(BoltColor(state)))
@@ -334,6 +353,17 @@ internal sealed class Widget : ApplicationContext
             canvas.ScaleTransform(size / 16f, size / 16f);
             var bolt = new[] { new PointF(9.5f, 1), new PointF(2.5f, 9), new PointF(7, 9),
                 new PointF(6.5f, 15), new PointF(13.5f, 6.5f), new PointF(9, 6.5f) };
+            if (share >= 0)
+            {
+                var circle = new RectangleF(1.25f, 1.25f, 13.5f, 13.5f);
+                using (var track = new Pen(Color.FromArgb(140, 128, 134, 144), 2.2f)) canvas.DrawEllipse(track, circle);
+                using (var left = new Pen(Timeline.ColorFor(ring), 2.2f))
+                    canvas.DrawArc(left, circle, -90f + 360f * (float)(1 - share), 360f * (float)share);
+                // Блискавка меншає, щоб уміститися всередині кільця.
+                canvas.TranslateTransform(8, 8);
+                canvas.ScaleTransform(.64f, .64f);
+                canvas.TranslateTransform(-8, -8);
+            }
             canvas.DrawPolygon(border, bolt);
             canvas.FillPolygon(fill, bolt);
             var handle = bitmap.GetHicon();
@@ -352,6 +382,7 @@ internal sealed class Widget : ApplicationContext
             menu.Dispose();
             panel.Dispose();
             foreach (var icon in icons.Values) icon.Dispose();
+            if (ringIcon != null) ringIcon.Dispose();
         }
         base.Dispose(disposing);
     }
