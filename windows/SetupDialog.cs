@@ -44,18 +44,30 @@ internal sealed class SetupDialog : Form
         var regions = Picker("Місто, область або оператор", "Вибери регіон");
         foreach (var profile in RegionProfile.All) regions.Items.Add(profile.Name);
 
-        var groupLabel = new Label { Text = "&Група відключень", AutoSize = true };
-        var groups = Picker("Група відключень", "Вибери групу");
-        groups.Enabled = false;
-        var hint = new Label { Text = "Номер групи є на сайті оператора.", AutoSize = true, ForeColor = Flyout.Muted };
+        var groupLabel = new Label { Text = "Група відключень", AutoSize = true };
+        var groups = new TableLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            AccessibleName = "Група відключень"
+        };
+        var hint = new Label { Text = "Спершу вибери регіон.", AutoSize = true, ForeColor = Flyout.Muted };
+        string group = null;
 
         var submit = ActionButton("Показати графік", true);
         submit.Enabled = false;
         var cancel = ActionButton("Скасувати", false);
         cancel.DialogResult = DialogResult.Cancel;
-        var actions = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Top, ColumnCount = 2 };
+        var actions = new TableLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Dock = DockStyle.Top,
+            ColumnCount = 2
+        };
         actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         actions.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        actions.RowStyles.Add(new RowStyle(SizeType.Absolute, Px(44)));
         actions.Controls.Add(submit, 0, 0);
         actions.Controls.Add(cancel, 1, 0);
         submit.Margin = new Padding(0, 0, Px(8), 0);
@@ -63,15 +75,19 @@ internal sealed class SetupDialog : Form
 
         regions.SelectedIndexChanged += delegate
         {
-            groups.SelectedIndex = -1;
-            groups.Items.Clear();
-            groups.Enabled = regions.SelectedIndex >= 0;
-            if (groups.Enabled) groups.Items.AddRange(RegionProfile.All[regions.SelectedIndex].Groups);
+            group = null;
+            submit.Enabled = false;
+            hint.Text = "Номер групи є на сайті оператора.";
+            FillGroups(groups, RegionProfile.All[regions.SelectedIndex].Groups, delegate(string value)
+            {
+                group = value;
+                submit.Enabled = true;
+            });
+            if (IsHandleCreated) Fit();
         };
-        groups.SelectedIndexChanged += delegate { submit.Enabled = groups.SelectedIndex >= 0; };
         submit.Click += delegate
         {
-            var selection = new RegionSelection(RegionProfile.All[regions.SelectedIndex], (string)groups.SelectedItem);
+            var selection = new RegionSelection(RegionProfile.All[regions.SelectedIndex], group);
             if (!saveSelection(selection))
             {
                 MessageBox.Show(this, "Не вдалося зберегти вибір. Спробуй ще раз.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -130,49 +146,120 @@ internal sealed class SetupDialog : Form
         return picker;
     }
 
+    // Групи показані всі одразу: перемикачі-кнопки, вибрати можна одну.
+    private void FillGroups(TableLayoutPanel grid, string[] names, Action<string> choose)
+    {
+        grid.SuspendLayout();
+        while (grid.Controls.Count > 0) grid.Controls[0].Dispose();
+        var columns = names.Length > 18 ? 10 : 6;
+        grid.ColumnCount = columns;
+        grid.RowCount = (names.Length + columns - 1) / columns;
+        var size = new Size(Px(columns > 6 ? 40 : 58), Px(36));
+        for (var i = 0; i < names.Length; i++)
+        {
+            var name = names[i];
+            var option = new RadioButton
+            {
+                Text = name,
+                AccessibleName = "Група " + name,
+                Appearance = Appearance.Button,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Size = size,
+                Margin = new Padding(0, 0, Px(6), Px(6))
+            };
+            if (!highContrast)
+            {
+                option.FlatStyle = FlatStyle.Flat;
+                option.BackColor = Field;
+                option.ForeColor = Flyout.Ink;
+                option.Cursor = Cursors.Hand;
+                option.FlatAppearance.BorderColor = Border;
+                option.FlatAppearance.CheckedBackColor = Accent;
+                option.FlatAppearance.MouseOverBackColor = Border;
+            }
+            option.CheckedChanged += delegate
+            {
+                if (!highContrast) option.ForeColor = option.Checked ? Background : Flyout.Ink;
+                if (option.Checked) choose(name);
+            };
+            grid.Controls.Add(option, i % columns, i / columns);
+        }
+        grid.ResumeLayout(true);
+    }
+
     private Button ActionButton(string text, bool primary)
     {
-        var button = new Button
-        {
-            Text = text,
-            AutoSize = true,
-            Dock = DockStyle.Fill,
-            MinimumSize = new Size(Px(primary ? 150 : 96), Px(44)),
-            Padding = new Padding(Px(10), Px(5), Px(10), Px(5))
-        };
-        if (highContrast) return button;
-
-        button.FlatStyle = FlatStyle.Flat;
-        button.BackColor = primary ? Accent : Background;
-        button.ForeColor = primary ? Background : Flyout.Ink;
-        button.FlatAppearance.BorderColor = primary ? Accent : Border;
-        if (primary)
-        {
-            button.EnabledChanged += delegate
-            {
-                button.BackColor = button.Enabled ? Accent : Field;
-                button.FlatAppearance.BorderColor = button.Enabled ? Accent : Border;
-            };
-        }
+        var button = highContrast ? new Button() : new SetupButton(primary, Px(8));
+        button.Text = text;
+        button.AutoSize = true;
+        button.Dock = DockStyle.Fill;
+        button.MinimumSize = new Size(Px(primary ? 150 : 110), Px(44));
+        button.Padding = new Padding(Px(10), Px(5), Px(10), Px(5));
         return button;
+    }
+
+    // Стандартна плоска кнопка малює вимкнений текст системним темним кольором,
+    // якого не видно на темному тлі, тому кнопка малюється тут.
+    private sealed class SetupButton : Button
+    {
+        private readonly bool primary;
+        private readonly int radius;
+        private bool hover;
+
+        internal SetupButton(bool primary, int radius)
+        {
+            this.primary = primary;
+            this.radius = radius;
+            Cursor = Cursors.Hand;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var filled = primary && Enabled;
+            var fill = filled ? Accent : (hover && Enabled) || !Enabled ? Field : Background;
+            if (filled && hover) fill = ControlPaint.Light(Accent, .3f);
+            e.Graphics.Clear(Parent == null || Parent.BackColor.A < 255 ? Background : Parent.BackColor);
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            var bounds = new RectangleF(1f, 1f, Width - 2f, Height - 2f);
+            using (var shape = Flyout.Rounded(bounds, radius))
+            using (var brush = new SolidBrush(fill))
+            using (var pen = new Pen(Focused && ShowFocusCues ? Flyout.Ink : filled ? fill : Border))
+            {
+                e.Graphics.FillPath(brush, shape);
+                e.Graphics.DrawPath(pen, shape);
+            }
+            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, filled ? Background : Enabled ? Flyout.Ink : Flyout.Muted,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+        }
     }
 
     protected override void OnLoad(EventArgs e)
     {
+        Fit();
+        base.OnLoad(e);
+    }
+
+    private void Fit()
+    {
         var workArea = Screen.FromPoint(Cursor.Position).WorkingArea;
         var preferredWidth = Px(420);
         foreach (Control control in layout.Controls)
-            if (control is Label) preferredWidth = Math.Max(preferredWidth, control.GetPreferredSize(Size.Empty).Width + layout.Padding.Horizontal);
+            if (control is Label || control is TableLayoutPanel && control.Dock == DockStyle.None)
+                preferredWidth = Math.Max(preferredWidth, control.GetPreferredSize(Size.Empty).Width + layout.Padding.Horizontal);
         var width = Math.Min(preferredWidth, workArea.Width - Px(16));
         foreach (Control control in layout.Controls)
             if (control is Label) control.MaximumSize = new Size(width - layout.Padding.Horizontal, 0);
+        AutoScroll = false;
         ClientSize = new Size(width, ClientSize.Height);
         PerformLayout();
         var height = Math.Min(layout.Height, workArea.Height - Px(16));
         ClientSize = new Size(width, height);
         AutoScroll = layout.Height > height;
         Location = new Point(workArea.Left + (workArea.Width - Width) / 2, workArea.Top + (workArea.Height - Height) / 2);
-        base.OnLoad(e);
+        Invalidate();
     }
 
     protected override CreateParams CreateParams
