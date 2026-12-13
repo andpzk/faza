@@ -31,7 +31,7 @@ internal sealed class Widget : ApplicationContext
     private readonly Dictionary<char, Icon> icons = new Dictionary<char, Icon>();
     private readonly NotifyIcon tray = new NotifyIcon();
     private readonly OutageReminders reminders;
-    private readonly ContextMenuStrip menu = new ContextMenuStrip();
+    private readonly TrayMenu menu = new TrayMenu();
     private readonly Timer timer = new Timer { Interval = 1000 };
     private readonly Flyout panel;
     private readonly ToolStripItem refreshItem;
@@ -125,19 +125,19 @@ internal sealed class Widget : ApplicationContext
         };
         panel.RefreshRequested += delegate { Refresh(); };
 
-        menu.Items.Add("Показати графік", null, delegate { Open(null); });
-        refreshItem = menu.Items.Add("Оновити графік", null, delegate { Refresh(); });
+        menu.Add("Показати графік", '\uE787', delegate { Open(null); });
+        refreshItem = menu.Add("Оновити графік", '\uE72C', delegate { Refresh(); });
         if (!demo)
         {
             updateToast = UpdateToast.Register(Application.ExecutablePath);
-            updateItem = menu.Items.Add("Перевірити оновлення", null, delegate
+            updateItem = menu.Add("Перевірити оновлення", '\uE896', delegate
             {
                 if (availableUpdate == null) CheckForUpdate(true);
                 else InstallUpdate();
             });
         }
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Вийти", null, delegate { ExitThread(); });
+        menu.AddSeparator();
+        menu.Add("Вийти", '\uE7E8', delegate { ExitThread(); });
         tray.ContextMenuStrip = menu;
         tray.MouseClick += delegate(object sender, MouseEventArgs e)
         {
