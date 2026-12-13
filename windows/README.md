@@ -27,3 +27,7 @@ pwsh -NoProfile -File .\build.ps1 -Check
 ```powershell
 pwsh -NoProfile -File .\build.ps1 -CheckOnly -RegionalSnapshot .\last-message.json
 ```
+
+## Карта областей
+
+Контури у `UkraineMapData.cs` — [geoBoundaries.org](https://www.geoboundaries.org) (UKR ADM1, спрощені), дані © учасники [OpenStreetMap](https://www.openstreetmap.org/copyright), ліцензія [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).

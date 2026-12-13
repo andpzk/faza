@@ -40,16 +40,27 @@ internal sealed class SetupDialog : Form
 
         var brand = new Label { Text = Text, AutoSize = true, ForeColor = highContrast ? SystemColors.WindowText : Accent };
         var heading = new Label { Text = "Обери свій графік", AutoSize = true, Font = headingFont };
-        var regionLabel = new Label { Text = "&Місто, область або оператор", AutoSize = true };
-        var regions = Picker("Місто, область або оператор", "Вибери регіон");
-        foreach (var profile in RegionProfile.All) regions.Items.Add(profile.Name);
+        var regionLabel = new Label { Text = "Натисни на свою область", AutoSize = true };
+        var workWidth = Screen.FromPoint(Cursor.Position).WorkingArea.Width;
+        var map = new UkraineMap(Math.Min(Px(600), workWidth - Px(56))) { Anchor = AnchorStyles.None };
+        var regionName = new Label { Text = "Регіон ще не вибрано", AutoSize = true, ForeColor = Flyout.Muted };
+        var operators = new TableLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            AccessibleName = "Оператор",
+            Anchor = AnchorStyles.None,
+            Visible = false
+        };
+        RegionProfile region = null;
 
         var groupLabel = new Label { Text = "Група відключень", AutoSize = true };
         var groups = new TableLayoutPanel
         {
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            AccessibleName = "Група відключень"
+            AccessibleName = "Група відключень",
+            Anchor = AnchorStyles.None
         };
         var hint = new Label { Text = "Спершу вибери регіон.", AutoSize = true, ForeColor = Flyout.Muted };
         string group = null;
@@ -73,21 +84,39 @@ internal sealed class SetupDialog : Form
         submit.Margin = new Padding(0, 0, Px(8), 0);
         cancel.Margin = new Padding(0);
 
-        regions.SelectedIndexChanged += delegate
+        Action<RegionProfile> chooseRegion = delegate(RegionProfile value)
         {
+            region = value;
             group = null;
             submit.Enabled = false;
             hint.Text = "Номер групи є на сайті оператора.";
-            FillGroups(groups, RegionProfile.All[regions.SelectedIndex].Groups, delegate(string value)
+            FillGroups(groups, value.Groups, delegate(string name)
             {
-                group = value;
+                group = name;
                 submit.Enabled = true;
             });
+        };
+        Func<string> chosenName = () => region == null ? "Регіон ще не вибрано" : "Вибрано: " + region.Name;
+        map.Described += text => regionName.Text = text.Length > 0 ? text : chosenName();
+        map.Picked += delegate
+        {
+            // На Дніпропетровщині кілька операторів зі своїми списками груп.
+            var ids = map.SelectedId == "dnipropetrovska-oblast"
+                ? new[] { "dnipropetrovska-oblast", "dnipro-dnem", "dnipro-cek" }
+                : new[] { map.SelectedId };
+            chooseRegion(Array.Find(RegionProfile.All, item => item.Id == ids[0]));
+            FillOperators(operators, ids, value =>
+            {
+                chooseRegion(value);
+                regionName.Text = chosenName();
+                if (IsHandleCreated) Fit();
+            });
+            regionName.Text = chosenName();
             if (IsHandleCreated) Fit();
         };
         submit.Click += delegate
         {
-            var selection = new RegionSelection(RegionProfile.All[regions.SelectedIndex], group);
+            var selection = new RegionSelection(region, group);
             if (!saveSelection(selection))
             {
                 MessageBox.Show(this, "Не вдалося зберегти вибір. Спробуй ще раз.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -100,15 +129,19 @@ internal sealed class SetupDialog : Form
         AddRow(brand, 4);
         AddRow(heading, 18);
         AddRow(regionLabel, 6);
-        AddRow(regions, 14);
+        AddRow(map, 6);
+        AddRow(regionName, 12);
+        AddRow(operators, 8);
         AddRow(groupLabel, 6);
         AddRow(groups, 8);
         AddRow(hint, 16);
-        AddRow(actions, 0);
+        AddRow(actions, 8);
+        AddRow(new Label { Text = "Карта: geoBoundaries.org, © учасники OpenStreetMap (ODbL)", AutoSize = true,
+            ForeColor = Flyout.Muted, Font = new Font(Font.FontFamily, Font.SizeInPoints - 1.5f) }, 0);
         Controls.Add(layout);
         AcceptButton = submit;
         CancelButton = cancel;
-        ActiveControl = regions;
+        ActiveControl = map;
     }
 
     private int Px(int size) { return (int)Math.Round(size * scale); }
@@ -121,29 +154,48 @@ internal sealed class SetupDialog : Form
         layout.Controls.Add(control, 0, row);
     }
 
-    private ComboBox Picker(string name, string placeholder)
+    private void FillOperators(TableLayoutPanel row, string[] ids, Action<RegionProfile> choose)
     {
-        var picker = new ComboBox { AccessibleName = name, DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Top };
-        if (highContrast) return picker;
-
-        picker.FlatStyle = FlatStyle.Flat;
-        picker.DrawMode = DrawMode.OwnerDrawFixed;
-        picker.BackColor = Field;
-        picker.ForeColor = Flyout.Ink;
-        picker.FontChanged += delegate { picker.ItemHeight = Math.Max(Px(35), picker.Font.Height + Px(12)); };
-        picker.ItemHeight = Math.Max(Px(35), Font.Height + Px(12));
-        picker.DrawItem += delegate(object sender, DrawItemEventArgs e)
+        row.SuspendLayout();
+        while (row.Controls.Count > 0) row.Controls[0].Dispose();
+        row.Visible = ids.Length > 1;
+        if (ids.Length > 1)
         {
-            if (e.Bounds.Width <= 0 || e.Bounds.Height <= 0) return;
-            var selected = (e.State & DrawItemState.Selected) != 0 && (e.State & DrawItemState.ComboBoxEdit) == 0;
-            using (var brush = new SolidBrush(selected ? Border : Field)) e.Graphics.FillRectangle(brush, e.Bounds);
-            var text = e.Index >= 0 ? picker.GetItemText(picker.Items[e.Index]) : placeholder;
-            var textBounds = Rectangle.Inflate(e.Bounds, -Px(9), 0);
-            TextRenderer.DrawText(e.Graphics, text, picker.Font, textBounds, e.Index >= 0 ? Flyout.Ink : Flyout.Muted,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            e.DrawFocusRectangle();
+            row.ColumnCount = ids.Length;
+            for (var i = 0; i < ids.Length; i++)
+            {
+                var profile = Array.Find(RegionProfile.All, item => item.Id == ids[i]);
+                var option = Option(profile.Name, "Оператор: " + profile.Name, new Size(Px(190), Px(36)));
+                option.Checked = i == 0;
+                option.CheckedChanged += delegate { if (option.Checked) choose(profile); };
+                row.Controls.Add(option, i, 0);
+            }
+        }
+        row.ResumeLayout(true);
+    }
+
+    private RadioButton Option(string text, string name, Size size)
+    {
+        var option = new RadioButton
+        {
+            Text = text,
+            AccessibleName = name,
+            Appearance = Appearance.Button,
+            TextAlign = ContentAlignment.MiddleCenter,
+            Size = size,
+            Margin = new Padding(0, 0, Px(6), Px(6))
         };
-        return picker;
+        if (highContrast) return option;
+
+        option.FlatStyle = FlatStyle.Flat;
+        option.BackColor = Field;
+        option.ForeColor = Flyout.Ink;
+        option.Cursor = Cursors.Hand;
+        option.FlatAppearance.BorderColor = Border;
+        option.FlatAppearance.CheckedBackColor = Accent;
+        option.FlatAppearance.MouseOverBackColor = Border;
+        option.CheckedChanged += delegate { option.ForeColor = option.Checked ? Background : Flyout.Ink; };
+        return option;
     }
 
     // Групи показані всі одразу: перемикачі-кнопки, вибрати можна одну.
@@ -151,37 +203,15 @@ internal sealed class SetupDialog : Form
     {
         grid.SuspendLayout();
         while (grid.Controls.Count > 0) grid.Controls[0].Dispose();
-        var columns = names.Length > 18 ? 10 : 6;
+        var columns = names.Length > 18 ? 12 : 6;
         grid.ColumnCount = columns;
         grid.RowCount = (names.Length + columns - 1) / columns;
-        var size = new Size(Px(columns > 6 ? 40 : 58), Px(36));
+        var size = new Size(Px(columns > 6 ? 44 : 58), Px(36));
         for (var i = 0; i < names.Length; i++)
         {
             var name = names[i];
-            var option = new RadioButton
-            {
-                Text = name,
-                AccessibleName = "Група " + name,
-                Appearance = Appearance.Button,
-                TextAlign = ContentAlignment.MiddleCenter,
-                Size = size,
-                Margin = new Padding(0, 0, Px(6), Px(6))
-            };
-            if (!highContrast)
-            {
-                option.FlatStyle = FlatStyle.Flat;
-                option.BackColor = Field;
-                option.ForeColor = Flyout.Ink;
-                option.Cursor = Cursors.Hand;
-                option.FlatAppearance.BorderColor = Border;
-                option.FlatAppearance.CheckedBackColor = Accent;
-                option.FlatAppearance.MouseOverBackColor = Border;
-            }
-            option.CheckedChanged += delegate
-            {
-                if (!highContrast) option.ForeColor = option.Checked ? Background : Flyout.Ink;
-                if (option.Checked) choose(name);
-            };
+            var option = Option(name, "Група " + name, size);
+            option.CheckedChanged += delegate { if (option.Checked) choose(name); };
             grid.Controls.Add(option, i % columns, i / columns);
         }
         grid.ResumeLayout(true);
@@ -247,7 +277,7 @@ internal sealed class SetupDialog : Form
         var workArea = Screen.FromPoint(Cursor.Position).WorkingArea;
         var preferredWidth = Px(420);
         foreach (Control control in layout.Controls)
-            if (control is Label || control is TableLayoutPanel && control.Dock == DockStyle.None)
+            if (control is Label || control is UkraineMap || control is TableLayoutPanel && control.Dock != DockStyle.Top)
                 preferredWidth = Math.Max(preferredWidth, control.GetPreferredSize(Size.Empty).Width + layout.Padding.Horizontal);
         var width = Math.Min(preferredWidth, workArea.Width - Px(16));
         foreach (Control control in layout.Controls)
