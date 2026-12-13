@@ -26,6 +26,8 @@ internal sealed class UkraineMap : Control
     internal string SelectedId { get { return selected == null ? "" : selected.ProfileId; } }
     internal event EventHandler Picked;
     internal event Action<string> Described;
+    // Натиснули на порожнє місце карти: за нього можна перетягнути вікно.
+    internal event EventHandler DragRequested;
 
     internal UkraineMap(int width)
     {
@@ -79,15 +81,11 @@ internal sealed class UkraineMap : Control
         if (Picked != null) Picked(this, EventArgs.Empty);
     }
 
+    // Підписи областей є на карті, тож пояснення потрібне лише недоступним.
     private void Describe(Area area)
     {
-        if (Described == null) return;
-        if (area == null) { Described(""); return; }
-        var profile = Array.Find(RegionProfile.All, item => item.Id == area.ProfileId);
-        var name = area.Iso == "UA-43" || area.Iso == "UA-40" ? (area.Iso == "UA-43" ? "Крим" : "Севастополь")
-            : area.Iso == "UA-77" ? "Чернівецька область"
-            : profile != null ? profile.Name : area.Label + " область";
-        Described(profile != null ? name : name + " — графіків поки немає");
+        if (Described != null)
+            Described(area != null && area.ProfileId.Length == 0 ? "Графіків поки немає" : "");
     }
 
     // Останній у списку лежить зверху, тому пошук з кінця.
@@ -126,6 +124,13 @@ internal sealed class UkraineMap : Control
         var area = At(e.Location);
         if (area != null && e.Button == MouseButtons.Left) Choose(area);
         base.OnMouseClick(e);
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        if (e.Button == MouseButtons.Left && At(e.Location) == null && DragRequested != null)
+            DragRequested(this, EventArgs.Empty);
+        base.OnMouseDown(e);
     }
 
     protected override bool IsInputKey(Keys keyData)
@@ -202,6 +207,11 @@ internal sealed class UkraineMap : Control
             using (var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
                 g.DrawString(area.Label, labelFont, brush, at, format);
         }
+
+        // Джерело карти: цього вимагає ліцензія ODbL.
+        using (var brush = new SolidBrush(Color.FromArgb(150, Flyout.Muted)))
+        using (var format = new StringFormat { LineAlignment = StringAlignment.Far })
+            g.DrawString("© OpenStreetMap · geoBoundaries", labelFont, brush, 0, Height, format);
     }
 
     protected override void Dispose(bool disposing)

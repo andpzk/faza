@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 internal sealed class SetupDialog : Form
@@ -13,6 +14,8 @@ internal sealed class SetupDialog : Form
     private readonly float scale = Flyout.GetDpiForSystem() / 96f;
     private readonly TableLayoutPanel layout;
     private readonly Font headingFont;
+    private readonly ToolTip mapTip = new ToolTip();
+    private bool placed;
 
     internal RegionSelection Selection { get; private set; }
 
@@ -38,12 +41,32 @@ internal sealed class SetupDialog : Form
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
-        var brand = new Label { Text = Text, AutoSize = true, ForeColor = highContrast ? SystemColors.WindowText : Accent };
-        var heading = new Label { Text = "Обери свій графік", AutoSize = true, Font = headingFont };
-        var regionLabel = new Label { Text = "Натисни на свою область", AutoSize = true };
+        var heading = new Label { Text = "Обери область", AutoSize = true, Font = headingFont, Anchor = AnchorStyles.Left };
+        var close = ActionButton("✕", false);
+        close.AccessibleName = "Закрити";
+        close.DialogResult = DialogResult.Cancel;
+        close.AutoSize = false;
+        close.MinimumSize = Size.Empty;
+        close.Padding = new Padding(0);
+        close.Size = new Size(Px(36), Px(36));
+        close.Anchor = AnchorStyles.Right;
+        close.Margin = new Padding(0);
+        var header = new TableLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Dock = DockStyle.Top,
+            ColumnCount = 2
+        };
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        header.Controls.Add(heading, 0, 0);
+        header.Controls.Add(close, 1, 0);
+
         var workWidth = Screen.FromPoint(Cursor.Position).WorkingArea.Width;
         var map = new UkraineMap(Math.Min(Px(600), workWidth - Px(56))) { Anchor = AnchorStyles.None };
-        var regionName = new Label { Text = "Регіон ще не вибрано", AutoSize = true, ForeColor = Flyout.Muted };
+
+        // Решта кроків з'являється лише тоді, коли для них настала черга.
         var operators = new TableLayoutPanel
         {
             AutoSize = true,
@@ -52,54 +75,45 @@ internal sealed class SetupDialog : Form
             Anchor = AnchorStyles.None,
             Visible = false
         };
-        RegionProfile region = null;
-
-        var groupLabel = new Label { Text = "Група відключень", AutoSize = true };
+        var regionName = new Label { AutoSize = true, Anchor = AnchorStyles.None, ForeColor = Flyout.Muted, Visible = false };
         var groups = new TableLayoutPanel
         {
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             AccessibleName = "Група відключень",
-            Anchor = AnchorStyles.None
+            Anchor = AnchorStyles.None,
+            Visible = false
         };
-        var hint = new Label { Text = "Спершу вибери регіон.", AutoSize = true, ForeColor = Flyout.Muted };
-        string group = null;
-
         var submit = ActionButton("Показати графік", true);
-        submit.Enabled = false;
-        var cancel = ActionButton("Скасувати", false);
-        cancel.DialogResult = DialogResult.Cancel;
-        var actions = new TableLayoutPanel
-        {
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Dock = DockStyle.Top,
-            ColumnCount = 2
-        };
-        actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        actions.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        actions.RowStyles.Add(new RowStyle(SizeType.Absolute, Px(44)));
-        actions.Controls.Add(submit, 0, 0);
-        actions.Controls.Add(cancel, 1, 0);
-        submit.Margin = new Padding(0, 0, Px(8), 0);
-        cancel.Margin = new Padding(0);
+        submit.Dock = DockStyle.Top;
+        submit.Height = Px(44);
+        submit.Visible = false;
+
+        RegionProfile region = null;
+        string group = null;
 
         Action<RegionProfile> chooseRegion = delegate(RegionProfile value)
         {
             region = value;
             group = null;
-            submit.Enabled = false;
-            hint.Text = "Номер групи є на сайті оператора.";
+            submit.Visible = false;
+            // Коли є кнопки операторів, назва області вже на них.
+            regionName.Text = value.Name;
+            regionName.Visible = map.SelectedId != "dnipropetrovska-oblast";
             FillGroups(groups, value.Groups, delegate(string name)
             {
                 group = name;
-                submit.Enabled = true;
+                if (submit.Visible) return;
+                submit.Visible = true;
+                if (IsHandleCreated) Fit();
             });
+            groups.Visible = true;
         };
-        Func<string> chosenName = () => region == null ? "Регіон ще не вибрано" : "Вибрано: " + region.Name;
-        map.Described += text => regionName.Text = text.Length > 0 ? text : chosenName();
+        map.Described += text => mapTip.SetToolTip(map, text);
+        map.DragRequested += delegate { DragWindow(); };
         map.Picked += delegate
         {
+            heading.Text = "Обери групу";
             // На Дніпропетровщині кілька операторів зі своїми списками груп.
             var ids = map.SelectedId == "dnipropetrovska-oblast"
                 ? new[] { "dnipropetrovska-oblast", "dnipro-dnem", "dnipro-cek" }
@@ -108,10 +122,8 @@ internal sealed class SetupDialog : Form
             FillOperators(operators, ids, value =>
             {
                 chooseRegion(value);
-                regionName.Text = chosenName();
                 if (IsHandleCreated) Fit();
             });
-            regionName.Text = chosenName();
             if (IsHandleCreated) Fit();
         };
         submit.Click += delegate
@@ -126,22 +138,36 @@ internal sealed class SetupDialog : Form
             DialogResult = DialogResult.OK;
         };
 
-        AddRow(brand, 4);
-        AddRow(heading, 18);
-        AddRow(regionLabel, 6);
-        AddRow(map, 6);
-        AddRow(regionName, 12);
+        AddRow(header, 12);
+        AddRow(map, 8);
         AddRow(operators, 8);
-        AddRow(groupLabel, 6);
-        AddRow(groups, 8);
-        AddRow(hint, 16);
-        AddRow(actions, 8);
-        AddRow(new Label { Text = "Карта: geoBoundaries.org, © учасники OpenStreetMap (ODbL)", AutoSize = true,
-            ForeColor = Flyout.Muted, Font = new Font(Font.FontFamily, Font.SizeInPoints - 1.5f) }, 0);
+        AddRow(regionName, 10);
+        AddRow(groups, 10);
+        AddRow(submit, 0);
         Controls.Add(layout);
         AcceptButton = submit;
-        CancelButton = cancel;
+        CancelButton = close;
         ActiveControl = map;
+
+        // Вікно без рамки, тому тягнути його можна за будь-яке вільне місце.
+        foreach (var surface in new Control[] { this, layout, header, heading, operators, regionName, groups })
+            surface.MouseDown += delegate(object sender, MouseEventArgs e)
+            {
+                if (e.Button == MouseButtons.Left) DragWindow();
+            };
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool ReleaseCapture();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+
+    // Передає Windows перетягування так, ніби схопили за заголовок.
+    private void DragWindow()
+    {
+        ReleaseCapture();
+        SendMessage(Handle, 0x00A1, (IntPtr)2, IntPtr.Zero);
     }
 
     private int Px(int size) { return (int)Math.Round(size * scale); }
@@ -274,7 +300,8 @@ internal sealed class SetupDialog : Form
 
     private void Fit()
     {
-        var workArea = Screen.FromPoint(Cursor.Position).WorkingArea;
+        var workArea = (placed ? Screen.FromControl(this) : Screen.FromPoint(Cursor.Position)).WorkingArea;
+        var previous = Location;
         var preferredWidth = Px(420);
         foreach (Control control in layout.Controls)
             if (control is Label || control is UkraineMap || control is TableLayoutPanel && control.Dock != DockStyle.Top)
@@ -288,7 +315,10 @@ internal sealed class SetupDialog : Form
         var height = Math.Min(layout.Height, workArea.Height - Px(16));
         ClientSize = new Size(width, height);
         AutoScroll = layout.Height > height;
-        Location = new Point(workArea.Left + (workArea.Width - Width) / 2, workArea.Top + (workArea.Height - Height) / 2);
+        Location = placed
+            ? new Point(previous.X, Math.Max(workArea.Top, Math.Min(previous.Y, workArea.Bottom - Height)))
+            : new Point(workArea.Left + (workArea.Width - Width) / 2, workArea.Top + (workArea.Height - Height) / 2);
+        placed = true;
         Invalidate();
     }
 
@@ -315,6 +345,8 @@ internal sealed class SetupDialog : Form
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        if (disposing) headingFont.Dispose();
+        if (!disposing) return;
+        headingFont.Dispose();
+        mapTip.Dispose();
     }
 }
