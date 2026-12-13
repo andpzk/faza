@@ -37,7 +37,12 @@ internal sealed class TrayMenu : ContextMenuStrip
     {
         ShowImageMargin = false;
         iconFont = new Font("Segoe MDL2 Assets", 10.5f);
-        if (highContrast) return;
+        if (highContrast)
+        {
+            // Системному меню потрібне поле для позначки ввімкнених пунктів.
+            ShowCheckMargin = true;
+            return;
+        }
 
         Font = new Font(SystemFonts.MessageBoxFont.FontFamily, 10f);
         // Ширину пунктів WinForms рахує з тексту, тому мінімум задається самому меню.

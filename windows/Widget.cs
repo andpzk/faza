@@ -35,6 +35,9 @@ internal sealed class Widget : ApplicationContext
     private const int RingSteps = 48;
     private Icon ringIcon;
     private string ringKey;
+    // Файл з'являється, лише коли таймер вимкнули: за замовчуванням він увімкнений.
+    private static readonly string RingOffFile = Path.Combine(Path.GetDirectoryName(Schedule.GroupFile), "tray-ring-off");
+    private bool showRing;
     private readonly Timer timer = new Timer { Interval = 1000 };
     private readonly Flyout panel;
     private readonly ToolStripItem refreshItem;
@@ -139,6 +142,17 @@ internal sealed class Widget : ApplicationContext
                 else InstallUpdate();
             });
         }
+        showRing = !File.Exists(RingOffFile);
+        ToolStripMenuItem ringItem = null;
+        ringItem = menu.Add("Таймер на значку", CheckGlyph(showRing), delegate
+        {
+            showRing = !showRing;
+            ringItem.Checked = showRing;
+            ringItem.Tag = CheckGlyph(showRing).ToString();
+            if (!demo) SaveRingChoice(showRing);
+            Render(Now());
+        });
+        ringItem.Checked = showRing;
         menu.AddSeparator();
         menu.Add("Вийти", '\uE7E8', delegate { ExitThread(); });
         tray.ContextMenuStrip = menu;
@@ -308,6 +322,7 @@ internal sealed class Widget : ApplicationContext
     {
         char state;
         var share = Schedule.RemainingShare(today, tomorrow, now, out state);
+        if (!showRing) share = -1;
         // Значок перемальовується, лише коли кільце помітно змінюється.
         var key = share < 0 ? "" : bolt.ToString() + state + (int)Math.Ceiling(share * RingSteps);
         if (key == ringKey && (share < 0 ? tray.Icon == icons[bolt] : tray.Icon == ringIcon)) return;
@@ -316,6 +331,25 @@ internal sealed class Widget : ApplicationContext
         ringKey = key;
         tray.Icon = ringIcon ?? icons[bolt];
         if (previous != null) previous.Dispose();
+    }
+
+    // Прапорець увімкненого або порожній квадрат зі шрифту Segoe MDL2 Assets.
+    private static char CheckGlyph(bool on) { return on ? '\uE73A' : '\uE739'; }
+
+    private static void SaveRingChoice(bool on)
+    {
+        try
+        {
+            if (on) File.Delete(RingOffFile);
+            else
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(RingOffFile));
+                File.WriteAllText(RingOffFile, "");
+            }
+        }
+        // Не вдалося зберегти: вибір діє до перезапуску.
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     private static bool TrySaveSelection(RegionSelection value)
