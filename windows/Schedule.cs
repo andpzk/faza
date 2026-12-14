@@ -439,6 +439,22 @@ internal static class Schedule
         return Range(next, PeriodEnd(cells, next));
     }
 
+    // Яка частка поточного етапу ще попереду (1 - щойно почався, 0 - закінчився);
+    // -1, якщо кінець етапу невідомий. state - стан цього етапу.
+    internal static double RemainingShare(ScheduleDay today, ScheduleDay tomorrow, DateTime now, out char state)
+    {
+        state = '?';
+        if (today == null || today.Date != now.Date || today.Emergency) return -1;
+        var cells = PublishedCells(today, tomorrow);
+        var slot = (int)now.TimeOfDay.TotalMinutes / 30;
+        var end = PeriodEnd(cells, slot);
+        if (cells[slot] == '?' || !HasKnownEnd(cells, end)) return -1;
+        var start = slot;
+        while (start > 0 && cells[start - 1] == cells[slot]) start--;
+        state = cells[slot];
+        return (end * 30 - now.TimeOfDay.TotalMinutes) / ((end - start) * 30);
+    }
+
     private static string PublishedCells(ScheduleDay today, ScheduleDay tomorrow)
     {
         return tomorrow != null && tomorrow.Date == today.Date.AddDays(1) ? today.Cells + tomorrow.Cells : today.Cells;
