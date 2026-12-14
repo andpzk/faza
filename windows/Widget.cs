@@ -31,7 +31,9 @@ internal sealed class Widget : ApplicationContext
     private readonly Dictionary<char, Icon> icons = new Dictionary<char, Icon>();
     private readonly NotifyIcon tray = new NotifyIcon();
     private readonly OutageReminders reminders;
-    private readonly TrayMenu menu = new TrayMenu();
+    private readonly ThemedMenu menu = new ThemedMenu();
+    private readonly ThemedMenu themeMenu = new ThemedMenu();
+    private bool choosingRegion;
     private const int RingSteps = 48;
     private Icon ringIcon;
     private string ringKey;
@@ -130,6 +132,7 @@ internal sealed class Widget : ApplicationContext
             Refresh();
         };
         panel.RefreshRequested += delegate { Refresh(); };
+        panel.RegionRequested += delegate { ChooseRegion(); };
 
         menu.Add("Показати графік", '\uE787', delegate { Open(null); });
         refreshItem = menu.Add("Оновити графік", '\uE72C', delegate { Refresh(); });
@@ -153,6 +156,11 @@ internal sealed class Widget : ApplicationContext
             Render(Now());
         });
         ringItem.Checked = showRing;
+        var themeItem = menu.Add("Тема", '\uE790', null);
+        AddTheme("Як у системі", ThemeMode.System);
+        AddTheme("Темна", ThemeMode.Dark);
+        AddTheme("Світла", ThemeMode.Light);
+        themeItem.DropDown = themeMenu;
         menu.AddSeparator();
         menu.Add("Вийти", '\uE7E8', delegate { ExitThread(); });
         tray.ContextMenuStrip = menu;
@@ -296,6 +304,7 @@ internal sealed class Widget : ApplicationContext
 
     private void Render(DateTime now)
     {
+        Theme.Refresh();
         ScheduleDay[] days;
         schedules.TryGetValue(selection.Key, out days);
         if (demo) days = demoDays;
@@ -350,6 +359,39 @@ internal sealed class Widget : ApplicationContext
         // Не вдалося зберегти: вибір діє до перезапуску.
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
+    }
+
+    private void AddTheme(string text, ThemeMode mode)
+    {
+        var item = themeMenu.Add(text, ' ', delegate
+        {
+            Theme.Use(mode, !demo);
+            MarkTheme();
+            Render(Now());
+        });
+        item.Name = mode.ToString();
+        MarkTheme();
+    }
+
+    private void MarkTheme()
+    {
+        foreach (ToolStripMenuItem item in themeMenu.Items)
+        {
+            item.Checked = item.Name == Theme.Mode.ToString();
+            item.Tag = item.Checked ? "\uE73E" : "";
+        }
+    }
+
+    // Область змінюється тим самим вікном із картою, що й під час першого запуску.
+    private void ChooseRegion()
+    {
+        if (choosingRegion) return;
+        choosingRegion = true;
+        panel.Hide();
+        using (var setup = new SetupDialog(TrySaveSelection, selection))
+            if (setup.ShowDialog() == DialogResult.OK) panel.Choose(setup.Selection);
+        choosingRegion = false;
+        Open(null);
     }
 
     private static bool TrySaveSelection(RegionSelection value)
@@ -414,6 +456,7 @@ internal sealed class Widget : ApplicationContext
             timer.Dispose();
             tray.Dispose();
             menu.Dispose();
+            themeMenu.Dispose();
             panel.Dispose();
             foreach (var icon in icons.Values) icon.Dispose();
             if (ringIcon != null) ringIcon.Dispose();
@@ -426,7 +469,7 @@ internal sealed class Timeline : Control
 {
     private readonly string title;
     private readonly float scale;
-    private readonly ToolTip hint = new ToolTip();
+    private readonly ToolTip hint = new ThemedToolTip();
     private ScheduleDay data;
     private DateTime date;
     private int minute = -1;
@@ -533,9 +576,9 @@ internal sealed class Timeline : Control
         if (minute >= 0)
         {
             var x = Math.Max(scale, Math.Min(chartWidth - scale, minute * chartWidth / 1440f));
-            using (var outline = new Pen(Color.FromArgb(181, 11, 18, 28), 3.3f * scale))
+            using (var outline = new Pen(Color.FromArgb(181, Theme.Colors.Surface), 3.3f * scale))
                 canvas.DrawLine(outline, x, trackY - 2 * scale, x, trackY + trackHeight + 2 * scale);
-            using (var line = new Pen(Color.White, 1.7f * scale))
+            using (var line = new Pen(Flyout.Ink, 1.7f * scale))
                 canvas.DrawLine(line, x, trackY - 2 * scale, x, trackY + trackHeight + 2 * scale);
             var time = "Зараз " + string.Format("{0:00}:{1:00}", minute / 60, minute % 60);
             var width = TextRenderer.MeasureText(canvas, time, Font, Size.Empty, flags).Width;

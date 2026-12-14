@@ -67,6 +67,14 @@ internal sealed class UkraineMap : Control
 
     private static float Number(string text) { return float.Parse(text, CultureInfo.InvariantCulture); }
 
+    internal void PickProfile(string profileId)
+    {
+        // Оператори Дніпра живуть на тій самій області, що й обленерго.
+        if (profileId.StartsWith("dnipro-", StringComparison.Ordinal)) profileId = "dnipropetrovska-oblast";
+        var area = areas.Find(item => item.ProfileId == profileId);
+        if (area != null) Choose(area);
+    }
+
     internal void Pick(string iso)
     {
         var area = areas.Find(item => item.Iso == iso);
@@ -176,11 +184,11 @@ internal sealed class UkraineMap : Control
         var g = e.Graphics;
         g.Clear(Parent == null ? BackColor : Parent.BackColor);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        var available = highContrast ? SystemColors.Control : Color.FromArgb(47, 66, 89);
-        var hovered = highContrast ? SystemColors.ControlDark : Color.FromArgb(73, 101, 132);
-        var missing = highContrast ? SystemColors.Window : Color.FromArgb(27, 38, 53);
-        var chosen = highContrast ? SystemColors.Highlight : Timeline.ColorFor('+');
-        var edge = highContrast ? SystemColors.WindowText : Color.FromArgb(19, 29, 43);
+        var available = highContrast ? SystemColors.Control : Theme.Colors.MapArea;
+        var hovered = highContrast ? SystemColors.ControlDark : Theme.Colors.MapHover;
+        var missing = highContrast ? SystemColors.Window : Theme.Colors.MapMissing;
+        var chosen = highContrast ? SystemColors.Highlight : Theme.Colors.Accent;
+        var edge = highContrast ? SystemColors.WindowText : Theme.Colors.Surface;
 
         using (var line = new Pen(edge, 1.2f) { LineJoin = LineJoin.Round })
             foreach (var area in areas)
@@ -199,7 +207,7 @@ internal sealed class UkraineMap : Control
         foreach (var area in areas)
         {
             if (area.Label.Length == 0) continue;
-            var color = area == selected ? (highContrast ? SystemColors.HighlightText : edge)
+            var color = area == selected ? (highContrast ? SystemColors.HighlightText : Theme.Colors.OnAccent)
                 : area.ProfileId.Length == 0 ? Flyout.Muted : Flyout.Ink;
             var at = area.Center;
             if (area.Iso == "UA-30") at.Y -= 26f * zoom;

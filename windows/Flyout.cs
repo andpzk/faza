@@ -16,15 +16,14 @@ internal sealed class Flyout : Form
     private const int UpdateRowHeight = 25;
     private const int ChartTop = 158;
     private const string DropdownMark = " ▾";
-    internal static readonly Color Ink = SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(246, 247, 251);
-    internal static readonly Color Muted = SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(181, 189, 205);
-    private static readonly Color Night = Color.FromArgb(11, 18, 28);
+    internal static Color Ink { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Theme.Colors.Ink; } }
+    internal static Color Muted { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Theme.Colors.Muted; } }
     private readonly float dpiScale;
     private readonly bool demo;
     private readonly List<Font> fonts = new List<Font>();
-    private readonly ToolTip tips = new ToolTip();
-    private readonly ContextMenuStrip groupMenu = new ContextMenuStrip { ShowImageMargin = false, ShowCheckMargin = true };
-    private readonly ContextMenuStrip regionMenu = new ContextMenuStrip { ShowImageMargin = false, ShowCheckMargin = true };
+    private readonly ToolTip tips = new ThemedToolTip();
+    private readonly GroupPicker groupPicker = new GroupPicker();
+    private bool appliedLight = Theme.IsLight;
     private readonly Label badge;
     private readonly Label statusBolt;
     private readonly Label checkedAt;
@@ -42,6 +41,7 @@ internal sealed class Flyout : Form
     internal RegionSelection Selection { get; private set; }
     internal event EventHandler SelectionChanged;
     internal event EventHandler RefreshRequested;
+    internal event EventHandler RegionRequested;
     internal bool CanRefresh { set { refresh.Enabled = value; } }
 
     [DllImport("user32.dll")]
@@ -55,7 +55,7 @@ internal sealed class Flyout : Form
         SuspendLayout();
         Text = demo ? Widget.AppName + " · Демонстрація" : Widget.AppName;
         Icon = icon;
-        BackColor = Night;
+        BackColor = Theme.Colors.Card[2];
         ForeColor = Ink;
         Font = MakeFont("Segoe UI", 9);
         DoubleBuffered = true;
@@ -70,25 +70,15 @@ internal sealed class Flyout : Form
         region = AddMenuText(regionFont, 13, 27);
         region.LinkClicked += delegate
         {
-            ClearMenu(regionMenu);
-            foreach (var profile in RegionProfile.All)
-            {
-                var item = new ToolStripMenuItem(profile.Name) { ForeColor = Ink, Checked = profile == Selection.Region };
-                FillGroups(item.DropDownItems, profile);
-                regionMenu.Items.Add(item);
-            }
-            regionMenu.Show(region, new Point(0, region.Height + Px(4)));
+            var handler = RegionRequested;
+            if (handler != null) handler(this, EventArgs.Empty);
         };
         groups = AddMenuText(Font, UpdateRowTop, UpdateRowHeight);
         groups.LinkClicked += delegate
         {
-            ClearMenu(groupMenu);
-            FillGroups(groupMenu.Items, Selection.Region);
-            groupMenu.Show(groups, new Point(0, groups.Height + Px(4)));
+            groupPicker.Open(groups, new Point(0, groups.Height + Px(4)), Selection.Region.Groups, Selection.Group,
+                name => Choose(new RegionSelection(Selection.Region, name)));
         };
-        var renderer = new ToolStripProfessionalRenderer(new GlassMenuColors());
-        groupMenu.Renderer = regionMenu.Renderer = renderer;
-        groupMenu.ForeColor = regionMenu.ForeColor = Ink;
         UpdateSelection();
 
         badge = AddLabel("", MakeFont("Segoe UI Semibold", 10), Ink, ContentAlignment.MiddleRight, 157, 16, 225, 23);
@@ -114,13 +104,13 @@ internal sealed class Flyout : Form
         Controls.Add(tomorrow);
         KeyDown += delegate(object sender, KeyEventArgs args)
         {
-            if (args.KeyCode == Keys.Escape && !groupMenu.Visible && !regionMenu.Visible)
+            if (args.KeyCode == Keys.Escape && !groupPicker.Visible)
             {
                 Hide();
                 args.SuppressKeyPress = true;
             }
         };
-        Deactivate += delegate { if (!groupMenu.Visible && !regionMenu.Visible) Hide(); };
+        Deactivate += delegate { if (!groupPicker.Visible) Hide(); };
         FormClosing += delegate(object sender, FormClosingEventArgs args)
         {
             if (args.CloseReason != CloseReason.UserClosing) return;
@@ -181,41 +171,25 @@ internal sealed class Flyout : Form
         return link;
     }
 
-    private static void ClearMenu(ContextMenuStrip menu)
+    internal void Choose(RegionSelection choice)
     {
-        while (menu.Items.Count > 0)
-        {
-            var item = menu.Items[0];
-            menu.Items.RemoveAt(0);
-            item.Dispose();
-        }
+        if (choice.Key == Selection.Key) return;
+        Selection = choice;
+        UpdateSelection();
+        var handler = SelectionChanged;
+        if (handler != null) handler(this, EventArgs.Empty);
     }
 
-    private void FillGroups(ToolStripItemCollection menu, RegionProfile profile)
+    // Перефарбовує картку після зміни теми.
+    private void ApplyTheme()
     {
-        const int rangeSize = 10;
-        var items = menu;
-        for (int i = 0; i < profile.Groups.Length; i++)
-        {
-            if (profile.Groups.Length > 20 && i % rangeSize == 0)
-            {
-                var last = Math.Min(i + rangeSize, profile.Groups.Length) - 1;
-                var range = new ToolStripMenuItem(profile.Groups[i] + "–" + profile.Groups[last]) { ForeColor = Ink };
-                menu.Add(range);
-                items = range.DropDownItems;
-            }
-            var choice = new RegionSelection(profile, profile.Groups[i]);
-            var item = new ToolStripMenuItem("Група " + choice.Group) { ForeColor = Ink, Checked = choice.Key == Selection.Key };
-            item.Click += delegate
-            {
-                if (choice.Key == Selection.Key) return;
-                Selection = choice;
-                UpdateSelection();
-                var handler = SelectionChanged;
-                if (handler != null) handler(this, EventArgs.Empty);
-            };
-            items.Add(item);
-        }
+        appliedLight = Theme.IsLight;
+        BackColor = Theme.Colors.Card[2];
+        ForeColor = value.ForeColor = Ink;
+        headline.ForeColor = checkedAt.ForeColor = Muted;
+        foreach (var link in new[] { region, groups })
+            link.LinkColor = link.ActiveLinkColor = link.VisitedLinkColor = link.DisabledLinkColor = Ink;
+        Invalidate(true);
     }
 
     private void UpdateSelection()
@@ -247,6 +221,7 @@ internal sealed class Flyout : Form
 
     internal void Present(Schedule.Indicator current, ScheduleDay first, ScheduleDay next, DateTime now, bool loading)
     {
+        if (appliedLight != Theme.IsLight) ApplyTheme();
         var badgeText = current.Icon == '+' ? "Є світло" : current.Icon == '-' ? "Відключення" :
             current.Icon == '!' ? "Скоро відключення" : current.Icon == '~' ? "Можливе заживлення" : "Немає даних";
         if (first != null && first.Emergency) badgeText = "Аварійний режим";
@@ -259,12 +234,12 @@ internal sealed class Flyout : Form
             statusBolt.Left = badge.Left - statusBolt.Width - Px(3);
         }
         statusBolt.Visible = !loading && current.Icon != '?';
-        statusBolt.ForeColor = SystemInformation.HighContrast ? Ink : Widget.BoltColor(current.Icon);
-        badge.ForeColor = current.Icon == '?' || SystemInformation.HighContrast ? Muted : Timeline.ColorFor(current.Icon);
+        statusBolt.ForeColor = SystemInformation.HighContrast ? Ink : Theme.StatusInk(current.Icon == '~' ? '+' : current.Icon);
+        badge.ForeColor = current.Icon == '?' || SystemInformation.HighContrast ? Muted : Theme.StatusInk(current.Icon);
         SetText(headline, loading ? "Чернівціобленерго" : current.Headline);
         SetText(value, loading ? "Оновлюємо графік" : current.Value);
         SetText(detail, loading ? "" : current.Detail);
-        detail.ForeColor = current.Icon == '!' && !SystemInformation.HighContrast ? Timeline.ColorFor('!') : Muted;
+        detail.ForeColor = current.Icon == '!' && !SystemInformation.HighContrast ? Theme.StatusInk('!') : Muted;
 
         var available = first ?? next;
         var checkedLabel = "";
@@ -322,13 +297,10 @@ internal sealed class Flyout : Form
         if (SystemInformation.HighContrast) canvas.FillRectangle(SystemBrushes.Window, bounds);
         else
         {
-            using (var glass = new LinearGradientBrush(bounds, Night, Night, 39f))
+            var card = Theme.Colors.Card;
+            using (var glass = new LinearGradientBrush(bounds, card[2], card[2], 39f))
             {
-                glass.InterpolationColors = new ColorBlend
-                {
-                    Positions = new[] { 0f, 0.30f, 0.65f, 1f },
-                    Colors = new[] { Color.FromArgb(40, 59, 72), Color.FromArgb(19, 29, 43), Night, Color.FromArgb(29, 45, 65) }
-                };
+                glass.InterpolationColors = new ColorBlend { Positions = new[] { 0f, 0.30f, 0.65f, 1f }, Colors = card };
                 canvas.FillRectangle(glass, bounds);
             }
             using (var reflection = new GraphicsPath())
@@ -343,7 +315,7 @@ internal sealed class Flyout : Form
             }
         }
         using (var edge = Rounded(new RectangleF(.5f, .5f, bounds.Width - 1f, bounds.Height - 1f), Px(23)))
-        using (var stroke = new Pen(SystemInformation.HighContrast ? Ink : Color.FromArgb(66, 207, 226, 246))) canvas.DrawPath(stroke, edge);
+        using (var stroke = new Pen(SystemInformation.HighContrast ? Ink : Theme.Colors.CardEdge)) canvas.DrawPath(stroke, edge);
     }
 
     internal static GraphicsPath Rounded(RectangleF bounds, float radius)
@@ -363,21 +335,8 @@ internal sealed class Flyout : Form
         base.Dispose(disposing);
         if (!disposing) return;
         tips.Dispose();
-        groupMenu.Dispose();
-        regionMenu.Dispose();
+        groupPicker.Dispose();
         foreach (var font in fonts) font.Dispose();
-    }
-
-    private sealed class GlassMenuColors : ProfessionalColorTable
-    {
-        public override Color ToolStripDropDownBackground { get { return SystemInformation.HighContrast ? SystemColors.Menu : Color.FromArgb(27, 40, 57); } }
-        public override Color MenuBorder { get { return Muted; } }
-        public override Color MenuItemSelected { get { return SystemInformation.HighContrast ? SystemColors.Menu : Color.FromArgb(56, 76, 99); } }
-        public override Color MenuItemBorder { get { return MenuItemSelected; } }
-        public override Color CheckBackground { get { return Color.FromArgb(114, 198, 155); } }
-        public override Color ImageMarginGradientBegin { get { return ToolStripDropDownBackground; } }
-        public override Color ImageMarginGradientMiddle { get { return ToolStripDropDownBackground; } }
-        public override Color ImageMarginGradientEnd { get { return ToolStripDropDownBackground; } }
     }
 
     private sealed class GlassButton : Button
@@ -408,13 +367,13 @@ internal sealed class Flyout : Form
                 card.PaintSurface(canvas);
                 canvas.Restore(original);
             }
-            else canvas.Clear(Night);
+            else canvas.Clear(Theme.Colors.Card[2]);
             canvas.SmoothingMode = SmoothingMode.AntiAlias;
             var rect = new RectangleF(1, 1, Width - 2, Height - 2);
             using (var capsule = Rounded(rect, Height / 2f))
             using (var surface = new SolidBrush(SystemInformation.HighContrast ? SystemColors.Control :
-                Color.FromArgb(Enabled && hovered ? 46 : 20, 210, 230, 255)))
-            using (var border = new Pen((Focused && ShowFocusCues) || SystemInformation.HighContrast ? Ink : Color.FromArgb(34, 210, 230, 255)))
+                Color.FromArgb(Enabled && hovered ? 46 : 20, Theme.Colors.Tint)))
+            using (var border = new Pen((Focused && ShowFocusCues) || SystemInformation.HighContrast ? Ink : Color.FromArgb(34, Theme.Colors.Tint)))
             {
                 canvas.FillPath(surface, capsule);
                 canvas.DrawPath(border, capsule);

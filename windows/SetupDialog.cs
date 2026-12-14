@@ -6,21 +6,22 @@ using System.Windows.Forms;
 
 internal sealed class SetupDialog : Form
 {
-    private static readonly Color Background = Color.FromArgb(19, 29, 43);
-    private static readonly Color Field = Color.FromArgb(31, 45, 62);
-    private static readonly Color Border = Color.FromArgb(61, 79, 99);
-    private static readonly Color Accent = Timeline.ColorFor('+');
+    private static Color Background { get { return Theme.Colors.Surface; } }
+    private static Color Field { get { return Theme.Colors.Field; } }
+    private static Color Border { get { return Theme.Colors.Border; } }
+    private static Color Accent { get { return Theme.Colors.Accent; } }
     private readonly bool highContrast = SystemInformation.HighContrast;
     private readonly float scale = Flyout.GetDpiForSystem() / 96f;
     private readonly TableLayoutPanel layout;
     private readonly Font headingFont;
-    private readonly ToolTip mapTip = new ToolTip();
+    private readonly ToolTip mapTip = new ThemedToolTip();
     private bool placed;
 
     internal RegionSelection Selection { get; private set; }
 
-    internal SetupDialog(Func<RegionSelection, bool> saveSelection)
+    internal SetupDialog(Func<RegionSelection, bool> saveSelection, RegionSelection current = null)
     {
+        Theme.Refresh();
         Text = Widget.AppName;
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterScreen;
@@ -138,6 +139,13 @@ internal sealed class SetupDialog : Form
             DialogResult = DialogResult.OK;
         };
 
+        if (current != null)
+        {
+            map.PickProfile(current.Region.Id);
+            Check(operators, current.Region.Name);
+            Check(groups, current.Group);
+        }
+
         AddRow(header, 12);
         AddRow(map, 8);
         AddRow(operators, 8);
@@ -168,6 +176,15 @@ internal sealed class SetupDialog : Form
     {
         ReleaseCapture();
         SendMessage(Handle, 0x00A1, (IntPtr)2, IntPtr.Zero);
+    }
+
+    private static void Check(Control row, string text)
+    {
+        foreach (Control control in row.Controls)
+        {
+            var option = control as RadioButton;
+            if (option != null && option.Text == text) option.Checked = true;
+        }
     }
 
     private int Px(int size) { return (int)Math.Round(size * scale); }
@@ -220,7 +237,7 @@ internal sealed class SetupDialog : Form
         option.FlatAppearance.BorderColor = Border;
         option.FlatAppearance.CheckedBackColor = Accent;
         option.FlatAppearance.MouseOverBackColor = Border;
-        option.CheckedChanged += delegate { option.ForeColor = option.Checked ? Background : Flyout.Ink; };
+        option.CheckedChanged += delegate { option.ForeColor = option.Checked ? Theme.Colors.OnAccent : Flyout.Ink; };
         return option;
     }
 
@@ -287,7 +304,7 @@ internal sealed class SetupDialog : Form
                 e.Graphics.FillPath(brush, shape);
                 e.Graphics.DrawPath(pen, shape);
             }
-            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, filled ? Background : Enabled ? Flyout.Ink : Flyout.Muted,
+            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, filled ? Theme.Colors.OnAccent : Enabled ? Flyout.Ink : Flyout.Muted,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
         }
     }

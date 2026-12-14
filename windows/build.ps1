@@ -23,7 +23,8 @@ if (-not $CheckOnly) {
         /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:Accessibility.dll `
         "/out:$app" $schedule $regions $reminders $updates $toast (Join-Path $PSScriptRoot 'Widget.cs') `
         (Join-Path $PSScriptRoot 'Flyout.cs') (Join-Path $PSScriptRoot 'SetupDialog.cs') `
-        (Join-Path $PSScriptRoot 'UkraineMap.cs') (Join-Path $PSScriptRoot 'UkraineMapData.cs') (Join-Path $PSScriptRoot 'TrayMenu.cs')
+        (Join-Path $PSScriptRoot 'UkraineMap.cs') (Join-Path $PSScriptRoot 'UkraineMapData.cs') (Join-Path $PSScriptRoot 'ThemedMenu.cs') `
+        (Join-Path $PSScriptRoot 'Theme.cs') (Join-Path $PSScriptRoot 'GroupPicker.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Windows widget build failed.' }
     Write-Output $app
 }

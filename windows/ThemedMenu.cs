@@ -2,38 +2,16 @@ using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
-using System.Runtime.InteropServices;
 using System.Windows.Forms;
-using Microsoft.Win32;
 
-// Меню значка біля годинника в стилі картки; темне або світле, як у Windows.
-internal sealed class TrayMenu : ContextMenuStrip
+// Меню значка біля годинника в стилі картки.
+internal sealed class ThemedMenu : ContextMenuStrip
 {
-    private sealed class Palette
-    {
-        internal Color Back, Edge, Hover, Ink, Muted, Accent;
-    }
-
-    private static readonly Palette Dark = new Palette
-    {
-        Back = Color.FromArgb(19, 29, 43), Edge = Color.FromArgb(61, 79, 99), Hover = Color.FromArgb(35, 52, 72),
-        Ink = Color.FromArgb(246, 247, 251), Muted = Color.FromArgb(140, 151, 170), Accent = Color.FromArgb(114, 198, 157)
-    };
-    private static readonly Palette Light = new Palette
-    {
-        Back = Color.FromArgb(250, 251, 253), Edge = Color.FromArgb(214, 220, 228), Hover = Color.FromArgb(232, 237, 244),
-        Ink = Color.FromArgb(22, 30, 42), Muted = Color.FromArgb(128, 137, 150), Accent = Color.FromArgb(27, 130, 88)
-    };
-
-    // Перевірки підставляють свою тему.
-    internal Func<bool> IsLight = SystemUsesLightTheme;
-
     private readonly float scale = Flyout.GetDpiForSystem() / 96f;
     private readonly bool highContrast = SystemInformation.HighContrast;
     private readonly Font iconFont;
-    private Palette colors = Dark;
 
-    internal TrayMenu()
+    internal ThemedMenu()
     {
         ShowImageMargin = false;
         iconFont = new Font("Segoe MDL2 Assets", 10.5f);
@@ -77,32 +55,17 @@ internal sealed class TrayMenu : ContextMenuStrip
 
     private int Px(int size) { return (int)Math.Round(size * scale); }
 
-    private static bool SystemUsesLightTheme()
-    {
-        using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
-        {
-            var value = key == null ? null : key.GetValue("AppsUseLightTheme");
-            return value is int && (int)value != 0;
-        }
-    }
-
     protected override void OnOpening(System.ComponentModel.CancelEventArgs e)
     {
-        // Тема читається щоразу: її можуть змінити, поки застосунок працює.
-        colors = IsLight() ? Light : Dark;
-        BackColor = highContrast ? SystemColors.Menu : colors.Back;
+        Theme.Refresh();
+        BackColor = highContrast ? SystemColors.Menu : Theme.Colors.Surface;
         base.OnOpening(e);
     }
-
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        // Заокруглені кути Windows 11; старіші системи повертають помилку, і кути лишаються прямими.
-        var round = 2;
-        DwmSetWindowAttribute(Handle, 33, ref round, sizeof(int));
+        Theme.RoundCorners(Handle);
     }
 
     protected override void Dispose(bool disposing)
@@ -111,24 +74,11 @@ internal sealed class TrayMenu : ContextMenuStrip
         base.Dispose(disposing);
     }
 
-    private sealed class Painter : ToolStripRenderer
+    private sealed class Painter : SurfaceRenderer
     {
-        private readonly TrayMenu menu;
+        private readonly ThemedMenu menu;
 
-        internal Painter(TrayMenu menu) { this.menu = menu; }
-
-        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
-        {
-            e.Graphics.Clear(menu.colors.Back);
-        }
-
-        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
-        {
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            var bounds = new RectangleF(.5f, .5f, e.ToolStrip.Width - 1f, e.ToolStrip.Height - 1f);
-            using (var shape = Flyout.Rounded(bounds, menu.Px(8)))
-            using (var pen = new Pen(menu.colors.Edge)) e.Graphics.DrawPath(pen, shape);
-        }
+        internal Painter(ThemedMenu menu) { this.menu = menu; }
 
         protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
         {
@@ -137,13 +87,15 @@ internal sealed class TrayMenu : ContextMenuStrip
             var left = menu.Px(6) - e.Item.Bounds.X;
             var bounds = new RectangleF(left, menu.Px(1), e.ToolStrip.Width - menu.Px(12) - 1f, e.Item.Height - menu.Px(2));
             using (var shape = Flyout.Rounded(bounds, menu.Px(6)))
-            using (var brush = new SolidBrush(menu.colors.Hover)) e.Graphics.FillPath(brush, shape);
+            using (var brush = new SolidBrush(Theme.Colors.Hover)) e.Graphics.FillPath(brush, shape);
         }
 
         // Значок і текст малюються разом, щоб стояти на одній лінії.
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
         {
-            var colors = menu.colors;
+            // Стрілку підменю WinForms теж пропонує намалювати як текст - це не наш підпис.
+            if (e.Text != e.Item.Text) return;
+            var colors = Theme.Colors;
             var ink = e.Item.Enabled ? colors.Ink : colors.Muted;
             var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
             e.Graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
@@ -153,9 +105,17 @@ internal sealed class TrayMenu : ContextMenuStrip
                 new Rectangle(menu.Px(46), 0, e.Item.Width - menu.Px(50), e.Item.Height), ink, flags | TextFormatFlags.EndEllipsis);
         }
 
+        protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
+        {
+            e.ArrowColor = Theme.Colors.Muted;
+            // Без цього стрілка стає посеред пункту: ширину меню задано вручну.
+            e.ArrowRectangle = new Rectangle(e.Item.Width - menu.Px(26), 0, menu.Px(16), e.Item.Height);
+            base.OnRenderArrow(e);
+        }
+
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
         {
-            using (var pen = new Pen(menu.colors.Edge))
+            using (var pen = new Pen(Theme.Colors.Border))
                 e.Graphics.DrawLine(pen, menu.Px(10), e.Item.Height / 2, e.Item.Width - menu.Px(10), e.Item.Height / 2);
         }
     }
