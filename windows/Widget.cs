@@ -21,7 +21,7 @@ using Timer = System.Windows.Forms.Timer;
 internal sealed class Widget : ApplicationContext
 {
     internal const string AppName = "Фаза";
-    internal const string AppVersion = "1.0.4";
+    internal const string AppVersion = "1.0.5";
     private readonly bool demo;
     private readonly EventWaitHandle showRequest;
     private readonly DateTime demoTime = new DateTime(2026, 11, 23, 15, 48, 0);
