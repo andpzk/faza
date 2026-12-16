@@ -21,7 +21,7 @@ using Timer = System.Windows.Forms.Timer;
 internal sealed class Widget : ApplicationContext
 {
     internal const string AppName = "Фаза";
-    internal const string AppVersion = "1.0.5";
+    internal const string AppVersion = "1.0.6";
     private readonly bool demo;
     private readonly EventWaitHandle showRequest;
     private readonly DateTime demoTime = new DateTime(2026, 11, 23, 15, 48, 0);
@@ -68,6 +68,7 @@ internal sealed class Widget : ApplicationContext
             return;
         }
         var demo = Array.IndexOf(args, "--demo") >= 0;
+        var autostart = args.Length == 1 && args[0] == WindowsStartup.Argument;
         // Share the single-instance lock with the previous build.
         var name = @"Local\SvitloPoruchWindows" + (demo ? "Demo" : "");
         using (var signal = new EventWaitHandle(false, EventResetMode.AutoReset, name + "Show"))
@@ -76,7 +77,11 @@ internal sealed class Widget : ApplicationContext
             bool acquired;
             try { acquired = mutex.WaitOne(0); }
             catch (AbandonedMutexException) { acquired = true; }
-            if (!acquired) { signal.Set(); return; }
+            if (!acquired)
+            {
+                if (!autostart) signal.Set();
+                return;
+            }
 
             try
             {
@@ -86,6 +91,7 @@ internal sealed class Widget : ApplicationContext
                 var selection = demo ? RegionSelection.Default : Schedule.ReadSavedSelection(Schedule.GroupFile);
                 if (selection == null)
                 {
+                    if (autostart) return;
                     using (var setup = new SetupDialog(TrySaveSelection))
                     {
                         if (setup.ShowDialog() != DialogResult.OK) return;
@@ -96,7 +102,7 @@ internal sealed class Widget : ApplicationContext
                 {
                     if (WindowsUpdate.SignalReady(Application.ExecutablePath, args))
                         widget.tray.ShowBalloonTip(10000, AppName, "Віджет оновлено до версії " + AppVersion + ".", ToolTipIcon.Info);
-                    else
+                    else if (!autostart)
                         widget.Open(null);
                     Application.Run(widget);
                 }
@@ -144,6 +150,7 @@ internal sealed class Widget : ApplicationContext
                 if (availableUpdate == null) CheckForUpdate(true);
                 else InstallUpdate();
             });
+            AddStartupOption();
         }
         showRing = !File.Exists(RingOffFile);
         ToolStripMenuItem ringItem = null;
@@ -344,6 +351,22 @@ internal sealed class Widget : ApplicationContext
 
     // Прапорець увімкненого або порожній квадрат зі шрифту Segoe MDL2 Assets.
     private static char CheckGlyph(bool on) { return on ? '\uE73A' : '\uE739'; }
+
+    private void AddStartupOption()
+    {
+        var executable = Application.ExecutablePath;
+        var item = menu.Add("Запускати з Windows", CheckGlyph(false), null);
+        menu.Opening += delegate
+        {
+            item.Checked = WindowsStartup.IsEnabled(executable);
+            item.Tag = CheckGlyph(item.Checked).ToString();
+        };
+        item.Click += delegate
+        {
+            if (!WindowsStartup.SetEnabled(executable, !item.Checked))
+                tray.ShowBalloonTip(10000, AppName, "Не вдалося змінити автозапуск.", ToolTipIcon.Warning);
+        };
+    }
 
     private static void SaveRingChoice(bool on)
     {
