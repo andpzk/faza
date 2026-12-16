@@ -11,6 +11,7 @@ $regions = Join-Path $PSScriptRoot 'RegionSelection.cs'
 $reminders = Join-Path $PSScriptRoot 'OutageReminders.cs'
 $updates = Join-Path $PSScriptRoot 'WindowsUpdate.cs'
 $toast = Join-Path $PSScriptRoot 'UpdateToast.cs'
+$startup = Join-Path $PSScriptRoot 'WindowsStartup.cs'
 $references = '/reference:System.Net.Http.dll', '/reference:System.Web.Extensions.dll'
 $framework = Split-Path -Parent $compiler
 $metadata = Join-Path $env:WINDIR 'System32\WinMetadata'
@@ -21,7 +22,7 @@ $app = Join-Path $PSScriptRoot 'Faza.exe'
 if (-not $CheckOnly) {
     & $compiler /nologo /utf8output /codepage:65001 /target:winexe /optimize+ /warnaserror+ @references `
         /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:Accessibility.dll `
-        "/out:$app" $schedule $regions $reminders $updates $toast (Join-Path $PSScriptRoot 'Widget.cs') `
+        "/out:$app" $schedule $regions $reminders $updates $toast $startup (Join-Path $PSScriptRoot 'Widget.cs') `
         (Join-Path $PSScriptRoot 'Flyout.cs') (Join-Path $PSScriptRoot 'SetupDialog.cs') `
         (Join-Path $PSScriptRoot 'UkraineMap.cs') (Join-Path $PSScriptRoot 'UkraineMapData.cs') (Join-Path $PSScriptRoot 'ThemedMenu.cs') `
         (Join-Path $PSScriptRoot 'Theme.cs') (Join-Path $PSScriptRoot 'GroupPicker.cs')
@@ -33,7 +34,7 @@ if ($Check -or $CheckOnly -or $RegionalSnapshot) {
     $testApp = Join-Path ([IO.Path]::GetTempPath()) ('SvitloScheduleCheck-' + [guid]::NewGuid() + '.exe')
     try {
         & $compiler /nologo /utf8output /codepage:65001 /warnaserror+ @references `
-            "/out:$testApp" $schedule $regions $reminders $updates $toast (Join-Path $PSScriptRoot 'ScheduleCheck.cs')
+            "/out:$testApp" $schedule $regions $reminders $updates $toast $startup (Join-Path $PSScriptRoot 'ScheduleCheck.cs')
         if ($LASTEXITCODE -ne 0) { throw 'Schedule check build failed.' }
         $testArgs = @((Join-Path $PSScriptRoot 'tests\fixtures\official-group12-fixture.html'))
         if ($RegionalSnapshot) { $testArgs += (Resolve-Path -LiteralPath $RegionalSnapshot).Path }

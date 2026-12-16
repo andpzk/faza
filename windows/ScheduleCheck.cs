@@ -56,6 +56,10 @@ internal static class ScheduleCheck
         Check(!UpdateToast.MatchesUpdate(UpdateToast.AppId, argument, Guid.NewGuid()) &&
             !UpdateToast.MatchesUpdate("Another.App", argument, token) &&
             !UpdateToast.MatchesUpdate(UpdateToast.AppId, "open", token), "Windows toast rejects stale and unrelated update activations");
+        Check(WindowsStartup.Command(@"C:\My Apps\Faza.exe") == "\"C:\\My Apps\\Faza.exe\" --autostart",
+            "Windows autostart quotes the portable executable and requests a tray-only launch");
+        Check(!WindowsStartup.SetEnabled(new string('x', 260), true),
+            "Windows autostart rejects a command longer than the registry limit");
     }
 
     private static void CheckRegionalSnapshot(string path)
