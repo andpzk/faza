@@ -7,7 +7,8 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-internal enum ThemeMode { System, Dark, Light }
+// Power - «Як у мережі»: світла тема, коли за графіком є світло, темна - коли його немає.
+internal enum ThemeMode { System, Power, Dark, Light }
 
 internal sealed class Palette
 {
@@ -40,6 +41,8 @@ internal static class Theme
 
     private static readonly string ModeFile = Path.Combine(Path.GetDirectoryName(Schedule.GroupFile), "theme.txt");
     private static ThemeMode mode = ReadMode();
+    // Чи є світло за графіком зараз; null - стан невідомий.
+    private static bool? powerOn;
     private static bool light = Resolve();
 
     internal static ThemeMode Mode { get { return mode; } }
@@ -48,6 +51,14 @@ internal static class Theme
 
     // Перечитує тему Windows: її можуть змінити, поки застосунок працює.
     internal static void Refresh() { light = Resolve(); }
+
+    // Запам'ятовує стан світла для режиму «Як у мережі» й перечитує тему.
+    // '+' і '!' - світло є; '-' і '~' (можливе заживлення) - світла немає; інше - невідомо.
+    internal static void Follow(char state)
+    {
+        powerOn = state == '+' || state == '!' ? true : state == '-' || state == '~' ? false : (bool?)null;
+        Refresh();
+    }
 
     internal static void Use(ThemeMode value, bool save)
     {
@@ -95,7 +106,9 @@ internal static class Theme
 
     private static bool Resolve()
     {
-        if (mode != ThemeMode.System) return mode == ThemeMode.Light;
+        if (mode == ThemeMode.Dark || mode == ThemeMode.Light) return mode == ThemeMode.Light;
+        // Поки стан світла невідомий (немає графіка), «Як у мережі» бере тему Windows.
+        if (mode == ThemeMode.Power && powerOn.HasValue) return powerOn.Value;
         using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
         {
             var value = key == null ? null : key.GetValue("AppsUseLightTheme");
