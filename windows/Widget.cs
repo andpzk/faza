@@ -165,6 +165,7 @@ internal sealed class Widget : ApplicationContext
         ringItem.Checked = showRing;
         var themeItem = menu.Add("Тема", '\uE790', null);
         AddTheme("Як у системі", ThemeMode.System);
+        AddTheme("Як у мережі", ThemeMode.Power);
         AddTheme("Темна", ThemeMode.Dark);
         AddTheme("Світла", ThemeMode.Light);
         themeItem.DropDown = themeMenu;
@@ -311,13 +312,13 @@ internal sealed class Widget : ApplicationContext
 
     private void Render(DateTime now)
     {
-        Theme.Refresh();
         ScheduleDay[] days;
         schedules.TryGetValue(selection.Key, out days);
         if (demo) days = demoDays;
         var first = Schedule.Find(days, now, 0);
         var next = Schedule.Find(days, now, 1);
         var current = Schedule.Status(first, next, now);
+        Theme.Follow(current.Icon);
         var message = refreshing && first == null ? "Оновлюємо графік…" : current.Text;
         ShowTrayIcon(current.Icon, first, next, now);
         if (tray.Text != message) tray.Text = message;
