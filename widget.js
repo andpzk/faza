@@ -57,7 +57,11 @@ function parseOfficial(html, group, now, expectedDate = kyivParts(now).date) {
   const axis = table[1].match(/<\/ul>\s*<div\b[^>]*>\s*<p\b[^>]*>([\s\S]*?)<\/p>/i);
   if (!dateMatch || !row || !axis || !sourceTime) throw new Error("Official page format changed");
   const date = `${dateMatch[3]}-${dateMatch[2]}-${dateMatch[1]}`;
-  if (date !== expectedDate) throw new Error("Official schedule is not for today/requested date");
+  if (date !== expectedDate) {
+    const error = new Error("Official schedule is not for today/requested date");
+    error.tableDate = date;
+    throw error;
+  }
   const hours = [...axis[1].matchAll(/<b\b[^>]*>\s*(\d{1,2})\s*<em\b[^>]*>:00<\/em>\s*<\/b>/gi)]
     .map(m => Number(m[1]));
   if (hours.length && hours[hours.length - 1] === 0) hours.pop();
@@ -149,7 +153,7 @@ async function getSchedule(group, now) {
       }
     }
   } catch (e) { console.log(`Cache read: ${e.message}`); }
-  let data, mainTomorrow;
+  let data, mainTomorrow, staleDate;
   const today = kyivParts(now).date;
   const [todayPage, tomorrowPage] = await Promise.allSettled([download(OFFICIAL_URL), download(`${OFFICIAL_URL}?next`)]);
   try {
@@ -157,10 +161,21 @@ async function getSchedule(group, now) {
     data = parseOfficial(todayPage.value, group, now);
   } catch (e) {
     console.log(`Official source: ${e.message}`);
+    if (e.tableDate < today) staleDate = e.tableDate;
+    // During rollover the two URLs may serve different versions of the table.
+    if (!(cached?.emergency && cached.date === today) && tomorrowPage.status === "fulfilled"
+        && /<div\b[^>]*\bid=["']gsv["']/i.test(tomorrowPage.value)) {
+      try { data = parseOfficial(tomorrowPage.value, group, now); }
+      catch (nextError) {
+        if (!staleDate && nextError.tableDate < today) staleDate = nextError.tableDate;
+      }
+    }
     if (todayPage.status === "fulfilled") {
       try { mainTomorrow = parseOfficial(todayPage.value, group, now, shiftDate(today, 1)); }
       catch (_) {} // A malformed or unrelated date must not become tomorrow's schedule.
     }
+  }
+  if (!data) {
     // A known emergency must never be overwritten by a binary community schedule.
     if (cached && cached.emergency && cached.date === kyivParts(now).date) {
       return {...cached, cached: true};
@@ -177,6 +192,8 @@ async function getSchedule(group, now) {
     // Preserve the published future without inventing today's power status.
     data = {date:today, source:"official", sourceAt:now, emergency:false, cells:Array(48).fill("unknown")};
   }
+  // Report the table date without caching, rendering or notifying about old slots.
+  if (staleDate && (!data || data.date !== today)) return {staleDate};
   if (!data) return null;
   if (!data.cached) data = {...data, group, checkedAt: Date.now()};
   // Replace optional future data on every successful read; never retain a withdrawn schedule.
@@ -839,7 +856,8 @@ function makeLockScreenWidget(data, group, now, error, family) {
   const usable = data && data.date === p.date && !error;
   const state = usable && !data.emergency ? data.cells[p.slot] : "unknown";
   const names = {on:"Є світло", off:"Нема світла", possible:"Зараз буде", unknown:"Немає даних"};
-  const status = error ? (error.includes("групу") ? "Перевірте групу" : "Немає даних") : !usable ? "Немає графіка" : data.emergency ? "Аварійні відключення" : names[state];
+  const stale = data?.staleDate;
+  const status = stale ? "Старий графік" : error ? (error.includes("групу") ? "Перевірте групу" : "Немає даних") : !usable ? "Немає графіка" : data.emergency ? "Аварійні відключення" : names[state];
   let detail = error || (!usable ? "Оновіть у Scriptable" : data.emergency ? "Час заживлення невідомий" : "Далі немає даних");
   let nextTime = "";
   if (usable && !data.emergency && state !== "unknown") {
@@ -852,7 +870,7 @@ function makeLockScreenWidget(data, group, now, error, family) {
   const checked = usable ? `↻ ${kyivParts(data.checkedAt).time}` : "";
   if (family === "accessoryInline") {
     // Inline accessories accept a single text element; keep all essential meaning in it.
-    addText(widget, `${group} · ${status}${nextTime ? ` · зміна ${nextTime}` : ""}`, 12, ink);
+    addText(widget, `${group} · ${stale ? error : status}${nextTime ? ` · зміна ${nextTime}` : ""}`, 12, ink);
     return widget;
   }
   widget.setPadding(2, 3, 2, 3);
@@ -862,8 +880,8 @@ function makeLockScreenWidget(data, group, now, error, family) {
     const line = (text, size, bold = false) => addText(widget, text, size, ink, bold).centerAlignText();
     widget.addSpacer();
     line(shortStatus, 9, true);
-    line(nextTime ? nextTime.includes("завтра") ? "Завтра о" : "Зміна о" : "Графік", 8);
-    line(nextTime.replace(" завтра", "") || "—", 14, true);
+    line(stale ? "за" : nextTime ? nextTime.includes("завтра") ? "Завтра о" : "Зміна о" : "Графік", 8);
+    line(stale ? stale.slice(8) + "." + stale.slice(5, 7) : nextTime.replace(" завтра", "") || "—", 14, true);
     line(`${group} група`, 8);
     widget.addSpacer();
     return widget;
@@ -1012,7 +1030,7 @@ function makeWidget(data, group, now, error = "", settings = {}) {
     const retry = addText(widget, "Торкніться, щоб перевірити ще раз", 11, muted);
     if (small) retry.lineLimit = 2;
     widget.addSpacer();
-    if (!small) addText(widget, data ? `Останні дані: ${data.date}` : "Успішного оновлення ще не було", 11, muted);
+    if (!small && !error) addText(widget, data ? `Останні дані: ${data.date}` : "Успішного оновлення ще не було", 11, muted);
     return host;
   }
   const notices = [];
@@ -1143,9 +1161,14 @@ async function buildWidget(settings = {}) {
     try { data = await getSchedule(group, now); }
     catch (e) { console.log(e.message); error = "Не вдалося прочитати дані"; }
   }
+  const retrySoon = !!data?.staleDate;
+  if (retrySoon) {
+    const [, month, day] = data.staleDate.split("-");
+    error = `На сайті графік за ${day}.${month}`;
+  }
   const widget = makeWidget(data, Number.isInteger(group) ? group : "?", Date.now(), error, settings);
-  widget.refreshAfterDate = new Date(Math.min(widget.refreshAfterDate.getTime(), now + 30 * 60000));
-  await notifyScheduleChange(data, group, now);
+  widget.refreshAfterDate = new Date(Math.min(widget.refreshAfterDate.getTime(), now + (retrySoon ? 10 : 30) * 60000));
+  if (!retrySoon) await notifyScheduleChange(data, group, now);
   return widget;
 }
 
