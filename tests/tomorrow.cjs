@@ -46,6 +46,17 @@ function setup({now=captured,today=todayHtml,tomorrow=tomorrowHtml,cache=null}={
   assert.throws(()=>ctx.parseOfficial(todayHtml,12,captured,'2026-11-08'),/requested date/);
   assert.throws(()=>ctx.parseOfficial(tomorrowHtml.replace('<o>в</o>',''),1,captured,'2026-11-08'),/Incomplete/);
   assert.throws(()=>ctx.parseOfficial(tomorrowHtml.replace('<b>22:30</b>','<b>23:30</b>'),12,captured,'2026-11-08'),/future/);
+  const yesterday=todayHtml.replace('<p>07.11.2026','<p>06.11.2026');
+  const stale=setup({today:yesterday,tomorrow:yesterday});
+  const unavailable=await stale.ctx.getSchedule(12,captured);
+  assert.equal(unavailable.staleDate,'2026-11-06');
+  assert.equal(unavailable.cells,undefined);
+  assert.equal(stale.writes.length,0);
+  const recovered=setup({today:yesterday,tomorrow:todayHtml});
+  const current=await recovered.ctx.getSchedule(12,captured);
+  assert.equal(current.date,'2026-11-07');
+  assert.equal(current.tomorrow,undefined);
+  assert.equal(recovered.requests.length,2);
   const data=await ctx.getSchedule(12,captured);
   assert.equal(sample.requests.length,2);assert.equal(sample.writes.length,1);
   assert.equal(data.tomorrow.date,'2026-11-08');assert.equal(data.tomorrow.source,'official');

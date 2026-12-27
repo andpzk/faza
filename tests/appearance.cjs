@@ -56,14 +56,23 @@ async function render(width, state = 'off', group = '12', family = 'medium', tom
     DateFormatter:class {useNoDateStyle(){}useShortTimeStyle(){}string(d){return format12 ? `${d.getHours()%12||12}:${String(d.getMinutes()).padStart(2,'0')} ${d.getHours()<12?"AM":"PM"}` : `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;}},
     Device:{screenSize(){if(!screenWidth)throw Error("No screen API");return {width:screenWidth,height:956};},isUsingDarkAppearance(){throw Error('Unavailable in widgets');}},SFSymbol:{named:name=>missingSymbol?null:({image:{symbol:name}})},
     config:{runsInApp:false,runsInWidget:true,widgetFamily:family},args:{widgetParameter:group},Script:{name:()=> 'Фаза'},
-    Request:class {async loadString(){throw Error('Offline test');}},
-    FileManager:{local:()=>({documentsDirectory:()=>'/cache',joinPath:(a,b)=>a+'/'+b,fileExists:()=>true,readString:()=>JSON.stringify(cache),writeString(){}})}
+    Request:class {async loadString(){
+      if(state!=='stale')throw Error('Offline test');
+      this.response={statusCode:200};
+      return fs.readFileSync(path.join(__dirname,'fixtures/official-2026-11-07.html'),'utf8').replace('<p>07.11.2026','<p>06.11.2026');
+    }},
+    FileManager:{local:()=>({documentsDirectory:()=>'/cache',joinPath:(a,b)=>a+'/'+b,fileExists:()=>state!=='stale',readString:()=>JSON.stringify(cache),writeString(){}})}
   });
   vm.runInContext(source,ctx);
   const host=await ctx.module.exports.build({widgetWidth:width});
   assert.ok(host instanceof ListWidget,'Updater must receive the actual ListWidget, not its content stack');
   assert.ok(host.refreshAfterDate instanceof Date);
   assert.match(host.url,/scriptable:\/\/\/run\?/);
+  if(state==='stale'){
+    assert.ok(texts.some(t=>t.text.includes('06.11')));
+    assert.equal(host.refreshAfterDate.getTime(),FixedDate.now()+10*60000);
+    return;
+  }
   if(family.startsWith('accessory')) {
     assert.equal(drawings.length,family==='accessoryRectangular'?1:0,'Only the rectangular accessory draws a compact strip');
     assert.equal(host.backgroundGradient,undefined);
@@ -275,6 +284,7 @@ async function render(width, state = 'off', group = '12', family = 'medium', tom
   } else assert.ok(texts.some(t=>t.text==='Вкажіть групу від 1 до 12'));
 }
 (async()=>{
+  for(const family of ['small','medium','accessoryInline','accessoryCircular','accessoryRectangular'])await render(378,'stale','12',family);
   const device={screenSize:()=>({width:393,height:852})};
   const sizing=vm.createContext({module:{exports:{}},Device:device});
   vm.runInContext(source,sizing);
