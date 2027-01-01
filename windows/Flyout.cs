@@ -14,7 +14,7 @@ internal sealed class Flyout : Form
     private const int RegionTitleMaxWidth = 185;
     private const int UpdateRowTop = 40;
     private const int UpdateRowHeight = 25;
-    private const int ChartTop = 158;
+    private const int ChartTop = 165;
     private const string DropdownMark = " ▾";
     internal static Color Ink { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Theme.Colors.Ink; } }
     internal static Color Muted { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Theme.Colors.Muted; } }
@@ -207,15 +207,11 @@ internal sealed class Flyout : Form
 
     private void ArrangeCharts(bool hasTomorrow)
     {
-        const int rowStep = 30;
-        const int axisRowHeight = 49;
-        today.ShowAxis = !hasTomorrow;
-        tomorrow.ShowAxis = true;
         tomorrow.Requested = hasTomorrow;
-        today.Bounds = Box(Inset, ChartTop, ContentWidth, hasTomorrow ? rowStep : axisRowHeight);
-        tomorrow.Bounds = Box(Inset, ChartTop + rowStep, ContentWidth, axisRowHeight);
+        today.Bounds = new Rectangle(Px(Inset), Px(ChartTop), Px(ContentWidth), today.ChartHeight);
+        tomorrow.Bounds = new Rectangle(today.Left, today.Bottom + Px(12), today.Width, tomorrow.ChartHeight);
         tomorrow.Visible = hasTomorrow;
-        ClientSize = new Size(Px(CardWidth), Px(ChartTop + (hasTomorrow ? rowStep : 0) + axisRowHeight + 10));
+        ClientSize = new Size(Px(CardWidth), (hasTomorrow ? tomorrow.Bottom : today.Bottom) + Px(12));
         Invalidate();
     }
 
@@ -264,7 +260,8 @@ internal sealed class Flyout : Form
         }
         today.UpdateDay(first, now.Date, (int)now.TimeOfDay.TotalMinutes);
         tomorrow.UpdateDay(next, now.Date.AddDays(1), -1);
-        if (tomorrow.Requested != (next != null)) ArrangeCharts(next != null);
+        if (tomorrow.Requested != (next != null) || today.Height != today.ChartHeight || tomorrow.Height != tomorrow.ChartHeight)
+            ArrangeCharts(next != null);
     }
 
     private static void SetText(Label label, string text)

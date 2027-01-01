@@ -21,7 +21,7 @@ using Timer = System.Windows.Forms.Timer;
 internal sealed class Widget : ApplicationContext
 {
     internal const string AppName = "Фаза";
-    internal const string AppVersion = "1.0.6";
+    internal const string AppVersion = "1.0.7";
     private readonly bool demo;
     private readonly EventWaitHandle showRequest;
     private readonly DateTime demoTime = new DateTime(2026, 11, 23, 15, 48, 0);
@@ -498,7 +498,18 @@ internal sealed class Timeline : Control
     private int minute = -1;
     private int lastHover = -1;
     internal bool Requested;
-    internal bool ShowAxis;
+    private const TextFormatFlags LabelFlags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+    private readonly List<Transition> transitions = new List<Transition>();
+    private int upperRows;
+    private int RowHeight { get { return Font.Height + (int)Math.Ceiling(8 * scale); } }
+    internal int ChartHeight { get { return (upperRows + 1) * RowHeight + (int)Math.Ceiling(9 * scale); } }
+
+    private sealed class Transition
+    {
+        internal string Text;
+        internal int Left, Row;
+        internal float X;
+    }
 
     internal Timeline(string title, Font font, float scale)
     {
@@ -516,6 +527,7 @@ internal sealed class Timeline : Control
     {
         if (day != data || this.date != date)
         {
+            LayoutTransitions(day == null ? Schedule.Unknown : day.Cells);
             AccessibleName = title + " " + date.ToString("dd.MM", CultureInfo.InvariantCulture);
             var summary = new List<string>();
             if (day != null)
@@ -562,17 +574,36 @@ internal sealed class Timeline : Control
 
     private static string Clock(int cell) { return string.Format("{0:00}:{1:00}", cell / 2, cell % 2 * 30); }
 
+    private void LayoutTransitions(string cells)
+    {
+        transitions.Clear();
+        // Row zero is below the bar. Reserve space above only for overlapping labels.
+        var rowEnds = new List<int>();
+        for (int slot = 1; slot < cells.Length; slot++)
+        {
+            if (cells[slot] == cells[slot - 1]) continue;
+            var text = Clock(slot);
+            int width = TextRenderer.MeasureText(text, Font, Size.Empty, LabelFlags).Width;
+            float x = (float)slot * ClientSize.Width / cells.Length;
+            int left = Math.Max(0, Math.Min(ClientSize.Width - width, (int)Math.Round(x - width / 2f)));
+            int row = 0;
+            while (row < rowEnds.Count && left < rowEnds[row]) row++;
+            if (row == rowEnds.Count) rowEnds.Add(0);
+            rowEnds[row] = left + width + (int)Math.Ceiling(4 * scale);
+            transitions.Add(new Transition { Text = text, Left = left, X = x, Row = row });
+        }
+        upperRows = Math.Max(0, rowEnds.Count - 1);
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
         if (ClientSize.Width < 2 || ClientSize.Height < 2) return;
         var canvas = e.Graphics;
         canvas.SmoothingMode = SmoothingMode.AntiAlias;
-        const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
         var chartWidth = ClientSize.Width;
-        var trackY = 17 * scale;
+        var trackY = upperRows * RowHeight + 2 * scale;
         var trackHeight = 9 * scale;
-        TextRenderer.DrawText(canvas, title, Font, Point.Empty, Flyout.Muted, flags);
         var cells = data == null ? Schedule.Unknown : data.Cells;
         using (var capsule = Flyout.Rounded(new RectangleF(0, trackY, chartWidth, trackHeight), trackHeight / 2))
         {
@@ -603,17 +634,17 @@ internal sealed class Timeline : Control
                 canvas.DrawLine(outline, x, trackY - 2 * scale, x, trackY + trackHeight + 2 * scale);
             using (var line = new Pen(Flyout.Ink, 1.7f * scale))
                 canvas.DrawLine(line, x, trackY - 2 * scale, x, trackY + trackHeight + 2 * scale);
-            var time = "Зараз " + string.Format("{0:00}:{1:00}", minute / 60, minute % 60);
-            var width = TextRenderer.MeasureText(canvas, time, Font, Size.Empty, flags).Width;
-            TextRenderer.DrawText(canvas, time, Font, new Point(chartWidth - width, 0), Flyout.Muted, flags);
         }
-        if (!ShowAxis) return;
-        for (int h = 0; h <= 24; h += 3)
+        using (var tick = new Pen(Flyout.Muted, Math.Max(1f, scale * .75f)))
         {
-            var text = h.ToString("00", CultureInfo.InvariantCulture);
-            var width = TextRenderer.MeasureText(canvas, text, Font, Size.Empty, flags).Width;
-            var x = Math.Max(0, Math.Min(chartWidth - width, h * chartWidth / 24 - width / 2));
-            TextRenderer.DrawText(canvas, text, Font, new Point(x, (int)(32 * scale)), Flyout.Muted, flags);
+            foreach (var label in transitions)
+            {
+                bool above = label.Row > 0;
+                float edge = above ? trackY : trackY + trackHeight;
+                float y = above ? trackY - label.Row * RowHeight : edge + 5 * scale;
+                canvas.DrawLine(tick, label.X, edge, label.X, edge + (above ? -4 : 4) * scale);
+                TextRenderer.DrawText(canvas, label.Text, Font, new Point(label.Left, (int)Math.Round(y)), Flyout.Muted, LabelFlags);
+            }
         }
     }
 
