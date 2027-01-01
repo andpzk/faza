@@ -23,6 +23,16 @@ internal sealed class ScheduleDay
     internal readonly bool Emergency;
     internal readonly TimeSpan Published;
 
+    internal IEnumerable<KeyValuePair<char, decimal>> DailyHours()
+    {
+        var cells = Emergency ? Schedule.Unknown : Cells;
+        foreach (char status in "+-~?")
+        {
+            int slots = cells.Count(cell => cell == status);
+            if (slots > 0) yield return new KeyValuePair<char, decimal>(status, slots / 2m);
+        }
+    }
+
     internal ScheduleDay(DateTime date, string cells, DateTime check, string source,
                          bool emergency = false, TimeSpan published = default(TimeSpan))
     {

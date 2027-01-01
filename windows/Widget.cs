@@ -21,7 +21,7 @@ using Timer = System.Windows.Forms.Timer;
 internal sealed class Widget : ApplicationContext
 {
     internal const string AppName = "Фаза";
-    internal const string AppVersion = "1.0.7";
+    internal const string AppVersion = "1.0.8";
     private readonly bool demo;
     private readonly EventWaitHandle showRequest;
     private readonly DateTime demoTime = new DateTime(2026, 11, 23, 15, 48, 0);
@@ -502,7 +502,15 @@ internal sealed class Timeline : Control
     private readonly List<Transition> transitions = new List<Transition>();
     private int upperRows;
     private int RowHeight { get { return Font.Height + (int)Math.Ceiling(8 * scale); } }
-    internal int ChartHeight { get { return (upperRows + 1) * RowHeight + (int)Math.Ceiling(9 * scale); } }
+    private int TrackWidth { get { return Math.Max(1, ClientSize.Width - (int)Math.Round(25 * scale)); } }
+    private int PlotHeight { get { return (upperRows + 1) * RowHeight + (int)Math.Ceiling(9 * scale); } }
+    private readonly List<KeyValuePair<char, decimal>> totals = new List<KeyValuePair<char, decimal>>();
+    internal bool Expanded { get; set; }
+    internal event EventHandler ToggleRequested;
+    internal int ChartHeight
+    {
+        get { return PlotHeight + (Expanded ? totals.Count * RowHeight + (int)Math.Round(22 * scale) : 0); }
+    }
 
     private sealed class Transition
     {
@@ -516,7 +524,9 @@ internal sealed class Timeline : Control
         this.title = title;
         this.scale = scale;
         AccessibleName = title;
-        AccessibleRole = AccessibleRole.Chart;
+        AccessibleRole = AccessibleRole.PushButton;
+        TabStop = true;
+        Cursor = Cursors.Hand;
         DoubleBuffered = true;
         SetStyle(ControlStyles.SupportsTransparentBackColor | ControlStyles.ResizeRedraw, true);
         BackColor = Color.Transparent;
@@ -527,6 +537,10 @@ internal sealed class Timeline : Control
     {
         if (day != data || this.date != date)
         {
+            if (this.date != date || day == null) Expanded = false;
+            totals.Clear();
+            if (day != null) totals.AddRange(day.DailyHours());
+            else totals.Add(new KeyValuePair<char, decimal>('?', 24m));
             LayoutTransitions(day == null ? Schedule.Unknown : day.Cells);
             AccessibleName = title + " " + date.ToString("dd.MM", CultureInfo.InvariantCulture);
             var summary = new List<string>();
@@ -539,6 +553,8 @@ internal sealed class Timeline : Control
                     i = end;
                 }
             AccessibleDescription = summary.Count == 0 ? "Графік недоступний" : string.Join(". ", summary);
+            foreach (var entry in totals)
+                AccessibleDescription += ". " + Description(entry.Key) + " · " + Duration(entry.Value);
             lastHover = -1;
             hint.SetToolTip(this, null);
         }
@@ -584,8 +600,8 @@ internal sealed class Timeline : Control
             if (cells[slot] == cells[slot - 1]) continue;
             var text = Clock(slot);
             int width = TextRenderer.MeasureText(text, Font, Size.Empty, LabelFlags).Width;
-            float x = (float)slot * ClientSize.Width / cells.Length;
-            int left = Math.Max(0, Math.Min(ClientSize.Width - width, (int)Math.Round(x - width / 2f)));
+            float x = (float)slot * TrackWidth / cells.Length;
+            int left = Math.Max(0, Math.Min(TrackWidth - width, (int)Math.Round(x - width / 2f)));
             int row = 0;
             while (row < rowEnds.Count && left < rowEnds[row]) row++;
             if (row == rowEnds.Count) rowEnds.Add(0);
@@ -601,7 +617,7 @@ internal sealed class Timeline : Control
         if (ClientSize.Width < 2 || ClientSize.Height < 2) return;
         var canvas = e.Graphics;
         canvas.SmoothingMode = SmoothingMode.AntiAlias;
-        var chartWidth = ClientSize.Width;
+        var chartWidth = TrackWidth;
         var trackY = upperRows * RowHeight + 2 * scale;
         var trackHeight = 9 * scale;
         var cells = data == null ? Schedule.Unknown : data.Cells;
@@ -646,12 +662,73 @@ internal sealed class Timeline : Control
                 TextRenderer.DrawText(canvas, label.Text, Font, new Point(label.Left, (int)Math.Round(y)), Flyout.Muted, LabelFlags);
             }
         }
+        float centerX = Width - 9 * scale;
+        float centerY = trackY + trackHeight / 2;
+        float direction = Expanded ? -2 * scale : 2 * scale;
+        using (var pen = new Pen(Flyout.Muted, 1.5f * scale) { LineJoin = LineJoin.Round })
+            canvas.DrawLines(pen, new[] {
+                new PointF(centerX - 5 * scale, centerY - direction),
+                new PointF(centerX, centerY + direction),
+                new PointF(centerX + 5 * scale, centerY - direction)
+            });
+        if (Focused && ShowFocusCues)
+            ControlPaint.DrawFocusRectangle(canvas, new Rectangle(0, 0, Width, PlotHeight), Flyout.Ink, Theme.Colors.Surface);
+        if (Expanded) DrawSummary(canvas);
+    }
+
+    private static string Duration(decimal hours)
+    {
+        return hours.ToString("0.#", CultureInfo.GetCultureInfo("uk-UA")) + " год";
+    }
+
+    private void DrawSummary(Graphics canvas)
+    {
+        float top = PlotHeight + 6 * scale;
+        using (var shape = Flyout.Rounded(new RectangleF(0, top, Width, Height - top), 12 * scale))
+        using (var fill = new SolidBrush(Color.FromArgb(14, Flyout.Ink)))
+            canvas.FillPath(fill, shape);
+        int y = (int)Math.Round(top + 8 * scale);
+        foreach (var entry in totals)
+        {
+            using (var dot = new SolidBrush(ColorFor(entry.Key)))
+                canvas.FillEllipse(dot, 12 * scale, y + RowHeight / 2f - 4 * scale, 8 * scale, 8 * scale);
+            var bounds = new Rectangle((int)(28 * scale), y, Width - (int)(40 * scale), RowHeight);
+            var name = entry.Key == '+' ? "Зі світлом" : entry.Key == '-' ? "Без світла" : Description(entry.Key);
+            var flags = LabelFlags | TextFormatFlags.VerticalCenter;
+            TextRenderer.DrawText(canvas, name, Font, bounds, Flyout.Ink, flags);
+            TextRenderer.DrawText(canvas, Duration(entry.Value), Font, bounds, Flyout.Ink, flags | TextFormatFlags.Right);
+            y += RowHeight;
+        }
+    }
+
+    protected override void OnClick(EventArgs e)
+    {
+        base.OnClick(e);
+        hint.Hide(this);
+        var handler = ToggleRequested;
+        if (handler != null) handler(this, e);
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)
+        {
+            e.SuppressKeyPress = true;
+            OnClick(EventArgs.Empty);
+        }
+        else base.OnKeyDown(e);
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        var slot = Math.Max(0, Math.Min(47, e.X * 48 / ClientSize.Width));
+        if (e.X >= TrackWidth || e.Y >= PlotHeight)
+        {
+            if (lastHover != -1) hint.SetToolTip(this, null);
+            lastHover = -1;
+            return;
+        }
+        var slot = Math.Max(0, Math.Min(47, e.X * 48 / TrackWidth));
         if (lastHover == slot) return;
         lastHover = slot;
         var cells = data == null ? Schedule.Unknown : data.Cells;

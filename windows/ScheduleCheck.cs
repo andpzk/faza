@@ -90,6 +90,17 @@ internal static class ScheduleCheck
     private static void Main(string[] args)
     {
         var date = new DateTime(2026, 11, 6);
+        var mix = Day(date, new string('+', 31) + new string('-', 15) + "~~");
+        var totals = new Dictionary<char, decimal>();
+        foreach (var entry in mix.DailyHours()) totals.Add(entry.Key, entry.Value);
+        Check(totals.Count == 3 && totals['+'] == 15.5m && totals['-'] == 7.5m && totals['~'] == 1m,
+            "daily totals keep half hours and possible supply separate");
+        totals.Clear();
+        foreach (var entry in Day(date, new string('?', 47) + "+").DailyHours()) totals.Add(entry.Key, entry.Value);
+        Check(totals.Count == 2 && totals['?'] == 23.5m && totals['+'] == .5m, "unknown periods stay separate");
+        totals.Clear();
+        foreach (var entry in new ScheduleDay(date, mix.Cells, date, "Test", true).DailyHours()) totals.Add(entry.Key, entry.Value);
+        Check(totals.Count == 1 && totals['?'] == 24m, "emergency suppresses planned totals");
         var today = Day(date, new string('+', 32) + new string('-', 5) + new string('+', 11));
         var sixteen = Schedule.Status(today, null, date.AddHours(15).AddMinutes(44));
         Check(sixteen.Icon == '+', "16 minutes to outage");

@@ -100,6 +100,9 @@ internal sealed class Flyout : Form
         var axisFont = MakeFont("Segoe UI", 8.5f);
         today = new Timeline("Сьогодні", axisFont, dpiScale);
         tomorrow = new Timeline("Завтра", axisFont, dpiScale);
+        today.ToggleRequested += delegate { ToggleSummary(today); };
+        tomorrow.ToggleRequested += delegate { ToggleSummary(tomorrow); };
+        VisibleChanged += delegate { if (!Visible) ToggleSummary(null); };
         Controls.Add(today);
         Controls.Add(tomorrow);
         KeyDown += delegate(object sender, KeyEventArgs args)
@@ -203,6 +206,13 @@ internal sealed class Flyout : Form
         groups.Text = Selection.Group + " група" + DropdownMark;
         groups.AccessibleName = "Група " + Selection.Group + ". Вибрати іншу групу";
         groups.Width = groups.GetPreferredSize(Size.Empty).Width;
+    }
+
+    private void ToggleSummary(Timeline selected)
+    {
+        today.Expanded = selected == today && !today.Expanded;
+        tomorrow.Expanded = selected == tomorrow && !tomorrow.Expanded;
+        ArrangeCharts(tomorrow.Requested);
     }
 
     private void ArrangeCharts(bool hasTomorrow)
